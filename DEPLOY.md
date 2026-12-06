@@ -53,9 +53,19 @@ SELECT COUNT(*) AS rule_count FROM rules;
 2. 选择仓库 `semeroli-ui/deyuyinhang`，分支 `main`
 3. 构建设置：
    - Framework preset：**None**
-   - Build command：**留空**
+   - Build command：留空（**推荐**）。若面板强制填了 `npm run build` 也能通过 ——
+     仓库里的 `package.json` 提供了空构建脚本，只是打印一句提示，不产生任何产物。
    - Build output directory：`/`
 4. 先点 **Save and Deploy** 完成首次部署
+
+> **构建报 `ENOENT: open '/opt/buildhome/repo/package.json'` 怎么修**：
+> 说明构建命令是 `npm run build` 但仓库里没有 `package.json`。本仓库已补上
+> 一个只有 `echo` 的 `package.json`，重新部署即可通过；更干净的做法是把
+> Build command 清空（纯静态站不需要构建）。
+>
+> **构建成功但页面接口 500「未配置 D1」**：说明 `wrangler.toml` 里的
+> `database_id` 不是本账号下真实存在的库。执行 `npx wrangler d1 list` 核对，
+> 换成真实 ID 后重新部署。
 
 首部署后站点已经能打开，但因为还没绑定数据库，接口会返回
 「服务端未配置 D1 数据库绑定」（HTTP 500），这是预期现象，下一步即可修复。

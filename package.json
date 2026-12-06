@@ -1,0 +1,17 @@
+{
+  "name": "deyuyinhang",
+  "version": "1.0.0",
+  "private": true,
+  "description": "德育银行 · 中小学德育积分系统（纯静态站点，无需构建步骤）",
+  "scripts": {
+    "build": "echo \"德育银行是纯静态站点，不需要构建：直接输出当前目录\"",
+    "dev": "wrangler pages dev . --port 8788",
+    "db:init": "wrangler d1 execute deyuyinhang --local --file=schema.sql",
+    "db:init:remote": "wrangler d1 execute deyuyinhang --remote --file=schema.sql",
+    "test:api": "node tools/check-api.mjs",
+    "icons": "node tools/gen-icons.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
