@@ -1,0 +1,1217 @@
+// =============================================================
+// 德育银行 · Cloudflare Pages Functions 后端（catch-all 路由）
+// 路由前缀：/api/*
+// 依赖绑定：env.DB（D1）
+// 可选变量：ADMIN_USERNAME（应急指定管理员）
+// =============================================================
+
+const SESSION_DAYS = 7;
+const MAX_LOGIN_FAILURES = 8;
+const LOGIN_LOCK_SECONDS = 900;
+const MAX_PAGE_SIZE = 200;
+
+/* ---------------- 统一响应 ---------------- */
+function ok(data = null, message = "ok", status = 200) {
+  return new Response(
+    JSON.stringify({ success: true, data, message, timestamp: Date.now() }),
+    { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } }
+  );
+}
+function fail(code, message, status = 400, details = null) {
+  return new Response(
+    JSON.stringify({ success: false, error: { code, message, details }, timestamp: Date.now() }),
+    { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } }
+  );
+}
+
+class ApiError extends Error {
+  constructor(code, message, status = 400, details = null) {
+    super(message);
+    this.code = code; this.status = status; this.details = details;
+  }
+}
+const bad = (msg, details) => { throw new ApiError("INVALID_INPUT", msg, 400, details); };
+const forbidden = (msg = "没有权限执行此操作") => { throw new ApiError("FORBIDDEN", msg, 403); };
+const notFound = (msg = "数据不存在") => { throw new ApiError("NOT_FOUND", msg, 404); };
+
+/* ---------------- 密码哈希（PBKDF2-SHA256，100000 轮） ---------------- */
+async function hashPassword(password, saltB64) {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
+  const salt = Uint8Array.from(atob(saltB64), (c) => c.charCodeAt(0));
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", hash: "SHA-256", salt, iterations: 100000 }, key, 256
+  );
+  return btoa(String.fromCharCode(...new Uint8Array(bits)));
+}
+function randomB64(len) {
+  const a = new Uint8Array(len);
+  crypto.getRandomValues(a);
+  return btoa(String.fromCharCode(...a));
+}
+function safeEqual(a, b) {
+  if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+/* ---------------- 通用工具 ---------------- */
+async function readJson(request) {
+  try { return await request.json(); } catch { return {}; }
+}
+function clientIP(request) {
+  return request.headers.get("CF-Connecting-IP")
+    || (request.headers.get("X-Forwarded-For") || "").split(",")[0].trim()
+    || "unknown";
+}
+function text(value, max, label) {
+  const s = typeof value === "string" ? value.trim() : "";
+  if (label && !s) bad(`请填写${label}`);
+  if (max && s.length > max) bad(`${label || "该字段"}最多 ${max} 个字符`);
+  return s;
+}
+function int(value, min, max, label) {
+  const n = Number(value);
+  if (!Number.isFinite(n) || !Number.isInteger(n)) bad(`${label}必须是整数`);
+  if (n < min || n > max) bad(`${label}需在 ${min}~${max} 之间`);
+  return n;
+}
+// 北京时间（UTC+8）的年月 / 年月日，写入流水用于统计，避免 D1 时区问题
+function bjParts(ts = Date.now()) {
+  const iso = new Date(ts + 8 * 3600 * 1000).toISOString();
+  return { ym: iso.slice(0, 7), ymd: iso.slice(0, 10) };
+}
+function monthRange(month) {
+  // month: YYYY-MM，返回该月首日与次月首日的 UTC 秒
+  const [y, m] = month.split("-").map(Number);
+  const start = Date.UTC(y, m - 1, 1) / 1000 - 8 * 3600;
+  const end = Date.UTC(y, m, 1) / 1000 - 8 * 3600;
+  return { start, end };
+}
+function validMonth(v) {
+  const s = String(v || "").trim();
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(s)) bad("月份格式应为 YYYY-MM");
+  return s;
+}
+function csvCell(v) {
+  const s = v === null || v === undefined ? "" : String(v);
+  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+/* ---------------- 登录限流 ---------------- */
+async function attemptRow(env, key) {
+  return env.DB.prepare("SELECT failures, locked_until, window_start FROM login_attempts WHERE key = ?").bind(key).first();
+}
+async function saveAttempt(env, key, failures, lockedUntil, now) {
+  await env.DB.prepare(
+    `INSERT INTO login_attempts (key, failures, locked_until, window_start, updated_at)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(key) DO UPDATE SET failures = excluded.failures,
+       locked_until = excluded.locked_until, window_start = excluded.window_start, updated_at = excluded.updated_at`
+  ).bind(key, failures, lockedUntil, now, now).run();
+}
+async function lockRemaining(env, key) {
+  const row = await attemptRow(env, key);
+  if (!row) return 0;
+  const now = Math.floor(Date.now() / 1000);
+  return row.locked_until > now ? row.locked_until - now : 0;
+}
+async function recordFailure(env, key) {
+  const now = Math.floor(Date.now() / 1000);
+  const row = await attemptRow(env, key);
+  const inWindow = row && row.window_start > now - LOGIN_LOCK_SECONDS;
+  const failures = inWindow ? row.failures + 1 : 1;
+  const lockedUntil = failures >= MAX_LOGIN_FAILURES ? now + LOGIN_LOCK_SECONDS : 0;
+  await saveAttempt(env, key, failures, lockedUntil, now);
+  return lockedUntil ? LOGIN_LOCK_SECONDS : 0;
+}
+async function clearFailures(env, key) {
+  await env.DB.prepare("DELETE FROM login_attempts WHERE key = ?").bind(key).run();
+}
+async function registerLimit(env, ip) {
+  const now = Math.floor(Date.now() / 1000);
+  const key = "reg:" + ip;
+  const row = await attemptRow(env, key);
+  const inWindow = row && row.window_start > now - 3600;
+  if (inWindow && row.failures >= 10) return 3600 - (now - row.window_start);
+  await saveAttempt(env, key, inWindow ? row.failures + 1 : 1, 0, now);
+  return 0;
+}
+
+/* ---------------- 鉴权 ---------------- */
+function bearer(request) {
+  const h = request.headers.get("Authorization") || "";
+  return h.startsWith("Bearer ") ? h.slice(7).trim() : "";
+}
+async function auth(env, request) {
+  const token = bearer(request);
+  if (!token) return null;
+  const row = await env.DB.prepare(
+    "SELECT role, user_id, student_id FROM sessions WHERE token = ? AND expires_at > unixepoch()"
+  ).bind(token).first();
+  if (!row) return null;
+  if (row.role === "student") {
+    const st = await env.DB.prepare("SELECT id, name, class_id FROM students WHERE id = ?").bind(row.student_id).first();
+    if (!st) return null;
+    return { role: "student", id: st.id, studentId: st.id, classId: st.class_id, name: st.name, token };
+  }
+  const u = await env.DB.prepare("SELECT id, name, username, role FROM users WHERE id = ?").bind(row.user_id).first();
+  if (!u) return null;
+  return { role: u.role === "admin" ? "admin" : "teacher", id: u.id, name: u.name, username: u.username, token };
+}
+function requireTeacher(sess) {
+  if (!sess || sess.role === "student") forbidden("仅教师可使用此功能");
+  return sess;
+}
+function requireAdmin(sess) {
+  if (!sess || sess.role !== "admin") forbidden("需要学校管理员权限");
+  return sess;
+}
+
+/* ---------------- 班级权限 ---------------- */
+async function getClass(env, id) {
+  const cls = await env.DB.prepare("SELECT * FROM classes WHERE id = ?").bind(id).first();
+  if (!cls) notFound("班级不存在");
+  return cls;
+}
+async function classAccess(env, sess, classId) {
+  const cls = await getClass(env, classId);
+  if (sess.role === "admin") return cls;
+  if (sess.role === "student") {
+    if (cls.id !== sess.classId) forbidden("只能访问自己所在的班级");
+    return cls;
+  }
+  if (cls.owner_id !== sess.id) forbidden("只能管理自己创建的班级");
+  return cls;
+}
+async function assertClassOwner(env, sess, classId) {
+  const cls = await getClass(env, classId);
+  if (sess.role !== "admin" && cls.owner_id !== sess.id) forbidden("只有班主任可以修改该班级");
+  return cls;
+}
+
+/* ---------------- 审计 ---------------- */
+async function audit(env, sess, action, target, detail, ip) {
+  try {
+    await env.DB.prepare(
+      "INSERT INTO audit_logs (actor_id, actor_name, action, target, detail, ip) VALUES (?, ?, ?, ?, ?, ?)"
+    ).bind(sess ? sess.id : null, sess ? sess.name : "匿名", action, target || "", detail || "", ip || "").run();
+  } catch { /* 审计失败不影响主流程 */ }
+}
+
+/* ---------------- 业务小工具 ---------------- */
+function genCode(len = 6) {
+  // 去掉易混淆的 0/O/1/I
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const a = new Uint8Array(len);
+  crypto.getRandomValues(a);
+  return Array.from(a, (b) => chars[b % chars.length]).join("");
+}
+async function uniqueClassCode(env) {
+  for (let i = 0; i < 8; i++) {
+    const code = genCode(6);
+    const hit = await env.DB.prepare("SELECT id FROM classes WHERE code = ?").bind(code).first();
+    if (!hit) return code;
+  }
+  throw new ApiError("SERVER", "班级口令生成失败，请重试", 500);
+}
+async function getStudent(env, id) {
+  const st = await env.DB.prepare(
+    `SELECT s.*, c.name AS class_name, c.code AS class_code, c.owner_id
+     FROM students s JOIN classes c ON c.id = s.class_id WHERE s.id = ?`
+  ).bind(id).first();
+  if (!st) notFound("学生不存在");
+  return st;
+}
+function studentOut(row) {
+  return {
+    id: row.id, class_id: row.class_id, student_no: row.student_no, name: row.name,
+    balance: row.balance, total_in: row.total_in, total_out: row.total_out, created_at: row.created_at,
+  };
+}
+
+/* ===================================================================
+   主入口
+   =================================================================== */
+export async function onRequest(context) {
+  const { request, env } = context;
+  const url = new URL(request.url);
+  const seg = url.pathname.replace(/^\/api\/?/, "").split("/").filter(Boolean);
+  const path = seg.join("/");
+  const method = request.method;
+  const q = url.searchParams;
+  const ip = clientIP(request);
+
+  // 预检
+  if (method === "OPTIONS") return new Response(null, { status: 204 });
+  if (!env.DB) return fail("NO_DB", "服务端未配置 D1 数据库绑定", 500);
+
+  try {
+    /* ============ 认证相关（无需登录） ============ */
+    if (path === "auth/register" && method === "POST") {
+      const body = await readJson(request);
+      const username = text(body.username, 30, "用户名");
+      const name = text(body.name, 20, "姓名") || username;
+      const school = text(body.school, 40);
+      const password = typeof body.password === "string" ? body.password : "";
+      if (!/^[A-Za-z0-9_.\u4e00-\u9fa5]{3,30}$/.test(username)) bad("用户名需 3~30 位，可用字母、数字、下划线或中文");
+      if (password.length < 6) bad("密码至少 6 位");
+      if (password.length > 128) bad("密码最多 128 位");
+      const wait = await registerLimit(env, ip);
+      if (wait) throw new ApiError("RATE_LIMIT", `注册过于频繁，请 ${Math.ceil(wait / 60)} 分钟后再试`, 429);
+
+      const exists = await env.DB.prepare("SELECT id FROM users WHERE username = ?").bind(username).first();
+      if (exists) bad("该用户名已被注册");
+
+      const salt = randomB64(16);
+      const hash = await hashPassword(password, salt);
+      const total = await env.DB.prepare("SELECT COUNT(*) AS n FROM users").first();
+      // 系统第一个账号自动成为学校管理员
+      const role = (total && total.n > 0) ? "teacher" : "admin";
+      const res = await env.DB.prepare(
+        "INSERT INTO users (username, name, pass_hash, salt, role, school) VALUES (?, ?, ?, ?, ?, ?)"
+      ).bind(username, name, hash, salt, role, school).run();
+
+      const uid = res.meta.last_row_id;
+      const token = randomB64(32);
+      await env.DB.prepare(
+        "INSERT INTO sessions (token, user_id, role, expires_at) VALUES (?, ?, 'teacher', unixepoch() + ?)"
+      ).bind(token, uid, SESSION_DAYS * 86400).run();
+      await audit(env, { id: uid, name }, "register", "user:" + uid, "注册账号，角色 " + role, ip);
+      return ok({ token, user: { id: uid, username, name, role, school } }, role === "admin" ? "注册成功，你是首位注册用户，已自动获得学校管理员权限" : "注册成功");
+    }
+
+    if (path === "auth/login" && method === "POST") {
+      const body = await readJson(request);
+      const role = body.role === "student" ? "student" : "teacher";
+      const password = typeof body.password === "string" ? body.password : "";
+      const keyBase = `login:${ip}:${role}:`;
+
+      if (role === "teacher") {
+        const username = text(body.username, 30, "用户名");
+        const key = keyBase + username.toLowerCase();
+        const wait = await lockRemaining(env, key);
+        if (wait) throw new ApiError("RATE_LIMIT", `尝试次数过多，请 ${Math.ceil(wait / 60)} 分钟后再试`, 429);
+        const u = await env.DB.prepare("SELECT * FROM users WHERE username = ?").bind(username).first();
+        if (!u) { await recordFailure(env, key); throw new ApiError("BAD_CREDENTIALS", "用户名或密码错误", 401); }
+        const hash = await hashPassword(password, u.salt);
+        if (!safeEqual(hash, u.pass_hash)) {
+          await recordFailure(env, key);
+          throw new ApiError("BAD_CREDENTIALS", "用户名或密码错误", 401);
+        }
+        await clearFailures(env, key);
+        const token = randomB64(32);
+        await env.DB.prepare(
+          "INSERT INTO sessions (token, user_id, role, expires_at) VALUES (?, ?, 'teacher', unixepoch() + ?)"
+        ).bind(token, u.id, SESSION_DAYS * 86400).run();
+        await env.DB.prepare("DELETE FROM sessions WHERE expires_at <= unixepoch()").run();
+        const isAdmin = u.role === "admin"
+          || (env.ADMIN_USERNAME && String(u.username).toLowerCase() === String(env.ADMIN_USERNAME).trim().toLowerCase());
+        return ok({
+          token,
+          user: { id: u.id, username: u.username, name: u.name, role: isAdmin ? "admin" : "teacher", school: u.school || "" },
+        }, "登录成功");
+      }
+
+      // 学生登录：班级口令 + 学号 + 密码
+      const code = text(body.code, 12, "班级口令").toUpperCase();
+      const no = text(body.no, 20, "学号");
+      const key = keyBase + code + ":" + no;
+      const wait = await lockRemaining(env, key);
+      if (wait) throw new ApiError("RATE_LIMIT", `尝试次数过多，请 ${Math.ceil(wait / 60)} 分钟后再试`, 429);
+      const cls = await env.DB.prepare("SELECT id, name, school FROM classes WHERE code = ?").bind(code).first();
+      if (!cls) { await recordFailure(env, key); throw new ApiError("BAD_CREDENTIALS", "班级口令、学号或密码错误", 401); }
+      const st = await env.DB.prepare("SELECT * FROM students WHERE class_id = ? AND student_no = ?").bind(cls.id, no).first();
+      if (!st) { await recordFailure(env, key); throw new ApiError("BAD_CREDENTIALS", "班级口令、学号或密码错误", 401); }
+      const hash = await hashPassword(password, st.salt);
+      if (!safeEqual(hash, st.pass_hash)) {
+        await recordFailure(env, key);
+        throw new ApiError("BAD_CREDENTIALS", "班级口令、学号或密码错误", 401);
+      }
+      await clearFailures(env, key);
+      const token = randomB64(32);
+      await env.DB.prepare(
+        "INSERT INTO sessions (token, user_id, role, student_id, expires_at) VALUES (?, ?, 'student', ?, unixepoch() + ?)"
+      ).bind(token, st.id, st.id, SESSION_DAYS * 86400).run();
+      return ok({
+        token,
+        user: { id: st.id, name: st.name, role: "student", student_no: st.student_no, class_id: cls.id, class_name: cls.name },
+      }, "登录成功");
+    }
+
+    /* ============ 以下接口均需登录 ============ */
+    const sess = await auth(env, request);
+    if (!sess) return fail("UNAUTHORIZED", "未登录或登录已过期，请重新登录", 401);
+
+    if (path === "auth/logout" && method === "POST") {
+      await env.DB.prepare("DELETE FROM sessions WHERE token = ?").bind(sess.token).run();
+      return ok({}, "已退出登录");
+    }
+
+    if (path === "me" && method === "GET") {
+      if (sess.role === "student") {
+        const st = await getStudent(env, sess.id);
+        const rank = await env.DB.prepare(
+          "SELECT COUNT(*) + 1 AS r FROM students WHERE class_id = ? AND balance > ?"
+        ).bind(st.class_id, st.balance).first();
+        return ok({
+          role: "student", profile: studentOut(st),
+          class_name: st.class_name, class_code: st.class_code, school: "",
+          rank: rank ? rank.r : 1,
+        });
+      }
+      const u = await env.DB.prepare("SELECT id, username, name, role, school, created_at FROM users WHERE id = ?").bind(sess.id).first();
+      return ok({ role: sess.role, profile: u });
+    }
+
+    if (path === "me/password" && method === "POST") {
+      const body = await readJson(request);
+      const oldPwd = typeof body.old_password === "string" ? body.old_password : "";
+      const newPwd = typeof body.new_password === "string" ? body.new_password : "";
+      const min = sess.role === "student" ? 4 : 6;
+      if (newPwd.length < min) bad(`新密码至少 ${min} 位`);
+      if (newPwd.length > 128) bad("新密码最多 128 位");
+      const table = sess.role === "student" ? "students" : "users";
+      const row = await env.DB.prepare(`SELECT pass_hash, salt FROM ${table} WHERE id = ?`).bind(sess.id).first();
+      if (!row) notFound("账号不存在");
+      const hash = await hashPassword(oldPwd, row.salt);
+      if (!safeEqual(hash, row.pass_hash)) bad("原密码不正确");
+      const salt = randomB64(16);
+      const newHash = await hashPassword(newPwd, salt);
+      await env.DB.prepare(`UPDATE ${table} SET pass_hash = ?, salt = ? WHERE id = ?`).bind(newHash, salt, sess.id).run();
+      // 其它设备上的会话立即失效
+      if (sess.role === "student") {
+        await env.DB.prepare("DELETE FROM sessions WHERE student_id = ? AND token != ?").bind(sess.id, sess.token).run();
+      } else {
+        await env.DB.prepare("DELETE FROM sessions WHERE user_id = ? AND token != ?").bind(sess.id, sess.token).run();
+      }
+      await audit(env, sess, "password.change", table + ":" + sess.id, "", ip);
+      return ok({}, "密码已修改");
+    }
+
+    /* ===================== 班级 ===================== */
+    if (path === "classes" && method === "GET") {
+      if (sess.role === "student") forbidden("学生账号无需查看班级列表");
+      const rows = sess.role === "admin"
+        ? (await env.DB.prepare(
+            `SELECT c.*, u.name AS owner_name,
+               (SELECT COUNT(*) FROM students s WHERE s.class_id = c.id) AS student_count,
+               (SELECT COALESCE(SUM(s.balance), 0) FROM students s WHERE s.class_id = c.id) AS total_balance
+             FROM classes c LEFT JOIN users u ON u.id = c.owner_id ORDER BY c.id DESC`
+          ).all()).results
+        : (await env.DB.prepare(
+            `SELECT c.*, u.name AS owner_name,
+               (SELECT COUNT(*) FROM students s WHERE s.class_id = c.id) AS student_count,
+               (SELECT COALESCE(SUM(s.balance), 0) FROM students s WHERE s.class_id = c.id) AS total_balance
+             FROM classes c LEFT JOIN users u ON u.id = c.owner_id
+             WHERE c.owner_id = ? ORDER BY c.id DESC`
+          ).bind(sess.id).all()).results;
+      return ok(rows);
+    }
+
+    if (path === "classes" && method === "POST") {
+      requireTeacher(sess);
+      const body = await readJson(request);
+      const name = text(body.name, 30, "班级名称");
+      const grade = text(body.grade, 20);
+      const school = text(body.school, 40) || (sess.role === "admin" ? "" : "");
+      const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM classes WHERE owner_id = ?").bind(sess.id).first();
+      if (sess.role === "teacher" && count.n >= 12) bad("单个账号最多创建 12 个班级");
+      const code = await uniqueClassCode(env);
+      const res = await env.DB.prepare(
+        "INSERT INTO classes (owner_id, name, grade, school, code) VALUES (?, ?, ?, ?, ?)"
+      ).bind(sess.id, name, grade, school, code).run();
+      await audit(env, sess, "class.create", "class:" + res.meta.last_row_id, name, ip);
+      return ok({ id: res.meta.last_row_id, name, grade, school, code, student_count: 0, total_balance: 0 }, "班级已创建");
+    }
+
+    if (seg[0] === "classes" && seg[1]) {
+      const classId = int(seg[1], 1, 1e9, "班级 ID");
+
+      if (seg.length === 2 && method === "PATCH") {
+        await assertClassOwner(env, sess, classId);
+        const body = await readJson(request);
+        const name = text(body.name, 30, "班级名称");
+        const grade = text(body.grade, 20);
+        await env.DB.prepare("UPDATE classes SET name = ?, grade = ? WHERE id = ?").bind(name, grade, classId).run();
+        return ok({}, "班级信息已更新");
+      }
+
+      if (seg.length === 2 && method === "DELETE") {
+        await assertClassOwner(env, sess, classId);
+        const st = await env.DB.prepare("SELECT COUNT(*) AS n FROM students WHERE class_id = ?").bind(classId).first();
+        if (st.n > 0) bad("班级内还有学生，请先清空学生名单");
+        await env.DB.prepare("DELETE FROM items WHERE class_id = ?").bind(classId).run();
+        await env.DB.prepare("DELETE FROM rules WHERE class_id = ?").bind(classId).run();
+        await env.DB.prepare("DELETE FROM redemptions WHERE class_id = ?").bind(classId).run();
+        await env.DB.prepare("DELETE FROM transactions WHERE class_id = ?").bind(classId).run();
+        await env.DB.prepare("DELETE FROM classes WHERE id = ?").bind(classId).run();
+        await audit(env, sess, "class.delete", "class:" + classId, "", ip);
+        return ok({}, "班级已删除");
+      }
+
+      if (seg[2] === "rotate-code" && method === "POST") {
+        await assertClassOwner(env, sess, classId);
+        const code = await uniqueClassCode(env);
+        await env.DB.prepare("UPDATE classes SET code = ? WHERE id = ?").bind(code, classId).run();
+        await audit(env, sess, "class.rotate", "class:" + classId, "", ip);
+        return ok({ code }, "班级口令已更换，请重新告知学生");
+      }
+
+      if (seg[2] === "students" && seg.length === 3 && method === "GET") {
+        await classAccess(env, sess, classId);
+        const { results } = await env.DB.prepare(
+          `SELECT id, class_id, student_no, name, balance, total_in, total_out, created_at
+           FROM students WHERE class_id = ? ORDER BY student_no + 0, student_no`
+        ).bind(classId).all();
+        return ok(results);
+      }
+
+      // 批量导入学生名单
+      if (seg[2] === "students" && seg.length === 3 && method === "POST") {
+        const cls = await assertClassOwner(env, sess, classId);
+        const body = await readJson(request);
+        const raw = typeof body.raw === "string" ? body.raw : "";
+        if (!raw.trim()) bad("请粘贴学生名单");
+        if (raw.length > 20000) bad("名单内容过长，请分批导入");
+
+        const parsed = [];
+        const seen = new Set();
+        for (const line of raw.split(/\r?\n/)) {
+          const t = line.trim();
+          if (!t) continue;
+          let no = "", name = "";
+          const parts = t.split(/[\t,，;；|]+|\s{2,}/).map((s) => s.trim()).filter(Boolean);
+          if (parts.length >= 2) {
+            no = parts[0]; name = parts.slice(1).join(" ");
+          } else {
+            const sp = t.split(/\s+/);
+            if (sp.length >= 2 && /^[0-9A-Za-z-]{1,20}$/.test(sp[0])) { no = sp[0]; name = sp.slice(1).join(" "); }
+            else name = t;
+          }
+          if (!name) continue;
+          if (name.length > 20) name = name.slice(0, 20);
+          if (!no) no = String(parsed.length + 1).padStart(2, "0");
+          if (seen.has(no)) continue;
+          seen.add(no);
+          parsed.push({ no, name });
+          if (parsed.length >= 300) break;
+        }
+        if (!parsed.length) bad("没有识别到有效姓名");
+
+        const existing = (await env.DB.prepare("SELECT student_no FROM students WHERE class_id = ?").bind(classId).all()).results;
+        const existSet = new Set(existing.map((r) => r.student_no));
+        const salt = randomB64(16);
+        const defaultHash = await hashPassword("123456", salt);
+        const stmts = [];
+        let added = 0, skipped = 0;
+        for (const p of parsed) {
+          if (existSet.has(p.no)) { skipped++; continue; }
+          stmts.push(env.DB.prepare(
+            "INSERT INTO students (class_id, student_no, name, pass_hash, salt) VALUES (?, ?, ?, ?, ?)"
+          ).bind(classId, p.no, p.name, defaultHash, salt));
+          added++;
+        }
+        if (stmts.length) {
+          for (let i = 0; i < stmts.length; i += 50) await env.DB.batch(stmts.slice(i, i + 50));
+        }
+        await audit(env, sess, "student.import", "class:" + classId, `新增 ${added} 人，跳过 ${skipped} 人`, ip);
+        return ok({ added, skipped, total: parsed.length }, `已导入 ${added} 名学生${skipped ? `，跳过重号 ${skipped} 名` : ""}`);
+      }
+
+      if (seg[2] === "online" && method === "GET") {
+        await classAccess(env, sess, classId);
+        return ok({ online: 0 });
+      }
+    }
+
+    /* ===================== 学生 ===================== */
+    if (seg[0] === "students" && seg[1]) {
+      const sid = int(seg[1], 1, 1e9, "学生 ID");
+
+      if (seg.length === 2 && method === "GET") {
+        if (sess.role === "student" && sess.id !== sid) forbidden("只能查看自己的账户");
+        const st = await getStudent(env, sid);
+        if (sess.role !== "student") await classAccess(env, sess, st.class_id);
+        const rank = await env.DB.prepare("SELECT COUNT(*) + 1 AS r FROM students WHERE class_id = ? AND balance > ?")
+          .bind(st.class_id, st.balance).first();
+        const month = bjParts().ym;
+        const m = await env.DB.prepare(
+          `SELECT COALESCE(SUM(CASE WHEN kind = 'in' THEN amount ELSE 0 END), 0) AS min,
+                  COALESCE(SUM(CASE WHEN kind = 'out' THEN amount ELSE 0 END), 0) AS mout,
+                  COUNT(*) AS cnt
+           FROM transactions WHERE student_id = ? AND ym = ?`
+        ).bind(sid, month).first();
+        const cat = (await env.DB.prepare(
+          `SELECT category, SUM(amount) AS total FROM transactions
+           WHERE student_id = ? AND ym = ? AND kind = 'in' GROUP BY category ORDER BY total DESC`
+        ).bind(sid, month).all()).results;
+        const peers = await env.DB.prepare("SELECT COUNT(*) AS n FROM students WHERE class_id = ?").bind(st.class_id).first();
+        return ok({
+          ...studentOut(st), class_name: st.class_name, class_code: st.class_code,
+          rank: rank ? rank.r : 1, peers: peers ? peers.n : 1,
+          month, month_in: m.min, month_out: m.mout, month_count: m.cnt, categories: cat,
+        });
+      }
+
+      if (seg.length === 2 && method === "PATCH") {
+        const st = await getStudent(env, sid);
+        if (sess.role === "student") {
+          if (sess.id !== sid) forbidden("只能修改自己的资料");
+          const body = await readJson(request);
+          const name = text(body.name, 20, "姓名");
+          await env.DB.prepare("UPDATE students SET name = ? WHERE id = ?").bind(name, sid).run();
+          return ok({}, "姓名已更新");
+        }
+        await classAccess(env, sess, st.class_id);
+        const body = await readJson(request);
+        const name = text(body.name, 20, "姓名");
+        const no = text(body.student_no, 20, "学号");
+        const dup = await env.DB.prepare("SELECT id FROM students WHERE class_id = ? AND student_no = ? AND id != ?")
+          .bind(st.class_id, no, sid).first();
+        if (dup) bad("该学号在班级内已存在");
+        await env.DB.prepare("UPDATE students SET name = ?, student_no = ? WHERE id = ?").bind(name, no, sid).run();
+        return ok({}, "学生信息已更新");
+      }
+
+      if (seg.length === 2 && method === "DELETE") {
+        const st = await getStudent(env, sid);
+        await assertClassOwner(env, sess, st.class_id);
+        await env.DB.prepare("DELETE FROM transactions WHERE student_id = ?").bind(sid).run();
+        await env.DB.prepare("DELETE FROM redemptions WHERE student_id = ?").bind(sid).run();
+        await env.DB.prepare("DELETE FROM sessions WHERE student_id = ?").bind(sid).run();
+        await env.DB.prepare("DELETE FROM students WHERE id = ?").bind(sid).run();
+        await audit(env, sess, "student.delete", "student:" + sid, st.name, ip);
+        return ok({}, "学生已移出班级");
+      }
+
+      if (seg[2] === "reset" && method === "POST") {
+        const st = await getStudent(env, sid);
+        await assertClassOwner(env, sess, st.class_id);
+        const body = await readJson(request);
+        const pwd = text(body.password, 32) || "123456";
+        if (pwd.length < 4) bad("密码至少 4 位");
+        const salt = randomB64(16);
+        const hash = await hashPassword(pwd, salt);
+        await env.DB.prepare("UPDATE students SET pass_hash = ?, salt = ? WHERE id = ?").bind(hash, salt, sid).run();
+        await env.DB.prepare("DELETE FROM sessions WHERE student_id = ?").bind(sid).run();
+        await audit(env, sess, "student.reset", "student:" + sid, st.name, ip);
+        return ok({ password: pwd }, "密码已重置");
+      }
+    }
+
+    /* ===================== 规则库 ===================== */
+    if (path === "rules" && method === "GET") {
+      const classId = q.get("class_id") ? int(q.get("class_id"), 1, 1e9, "班级 ID") : null;
+      if (classId) await classAccess(env, sess, classId);
+      else if (sess.role === "student") forbidden("学生账号请指定班级");
+      const rows = await env.DB.prepare(
+        `SELECT * FROM rules WHERE class_id IS NULL OR class_id = ? ORDER BY kind DESC, sort, id`
+      ).bind(classId || 0).all();
+      return ok(rows.results);
+    }
+
+    if (path === "rules" && method === "POST") {
+      requireTeacher(sess);
+      const body = await readJson(request);
+      const classId = int(body.class_id, 1, 1e9, "班级 ID");
+      await assertClassOwner(env, sess, classId);
+      const name = text(body.name, 30, "规则名称");
+      const points = int(body.points, 1, 100, "分值");
+      const kind = body.kind === "sub" ? "sub" : "add";
+      const category = text(body.category, 10) || "成长";
+      const icon = text(body.icon, 4) || (kind === "add" ? "⭐" : "⚠️");
+      const res = await env.DB.prepare(
+        "INSERT INTO rules (class_id, name, points, kind, category, icon, sort, is_system) VALUES (?, ?, ?, ?, ?, ?, 100, 0)"
+      ).bind(classId, name, points, kind, category, icon).run();
+      return ok({ id: res.meta.last_row_id }, "规则已添加");
+    }
+
+    if (seg[0] === "rules" && seg[1]) {
+      const rid = int(seg[1], 1, 1e9, "规则 ID");
+      const rule = await env.DB.prepare("SELECT * FROM rules WHERE id = ?").bind(rid).first();
+      if (!rule) notFound("规则不存在");
+      if (rule.class_id === null) forbidden("内置模板不可修改，可另建本班规则");
+      await assertClassOwner(env, sess, rule.class_id);
+
+      if (method === "PATCH") {
+        const body = await readJson(request);
+        const name = text(body.name, 30, "规则名称");
+        const points = int(body.points, 1, 100, "分值");
+        const kind = body.kind === "sub" ? "sub" : "add";
+        const category = text(body.category, 10) || rule.category;
+        const icon = text(body.icon, 4) || rule.icon;
+        await env.DB.prepare("UPDATE rules SET name = ?, points = ?, kind = ?, category = ?, icon = ? WHERE id = ?")
+          .bind(name, points, kind, category, icon, rid).run();
+        return ok({}, "规则已更新");
+      }
+      if (method === "DELETE") {
+        await env.DB.prepare("DELETE FROM rules WHERE id = ?").bind(rid).run();
+        return ok({}, "规则已删除");
+      }
+    }
+
+    /* ===================== 存取流水 ===================== */
+    if (path === "transactions" && method === "POST") {
+      requireTeacher(sess);
+      const body = await readJson(request);
+      const classId = int(body.class_id, 1, 1e9, "班级 ID");
+      const cls = await assertClassOwner(env, sess, classId);
+      const ids = Array.isArray(body.student_ids) ? body.student_ids.map((v) => Number(v)).filter((v) => Number.isInteger(v) && v > 0) : [];
+      if (!ids.length) bad("请至少选择一名学生");
+      if (ids.length > 200) bad("单次最多操作 200 名学生");
+      const reason = text(body.reason, 100);
+
+      let kind = body.kind === "sub" ? "sub" : "add";
+      let amount = 0, ruleName = "", category = "其他", ruleId = null;
+      if (body.rule_id) {
+        ruleId = int(body.rule_id, 1, 1e9, "规则 ID");
+        const rule = await env.DB.prepare("SELECT * FROM rules WHERE id = ?").bind(ruleId).first();
+        if (!rule || (rule.class_id !== null && rule.class_id !== classId)) notFound("规则不存在");
+        amount = rule.points;
+        kind = rule.kind === "sub" ? "sub" : "add";
+        ruleName = rule.name;
+        category = rule.category;
+      }
+      // 允许教师在规则默认分值上临时改数
+      if (body.amount !== undefined && body.amount !== null && body.amount !== "") {
+        amount = int(body.amount, 1, 100, "分值");
+      }
+      if (!amount) amount = int(body.amount, 1, 100, "分值");
+
+      const placeholders = ids.map(() => "?").join(",");
+      const rows = (await env.DB.prepare(
+        `SELECT id, balance FROM students WHERE class_id = ? AND id IN (${placeholders})`
+      ).bind(classId, ...ids).all()).results;
+      if (!rows.length) notFound("未找到可操作的学生");
+
+      const { ym, ymd } = bjParts();
+      const note = reason || (kind === "sub" ? (ruleName || "扣分") : (ruleName || "加分"));
+      const stmts = [];
+      let affected = 0;
+      for (const row of rows) {
+        const before = row.balance;
+        const delta = kind === "sub" ? -Math.min(amount, Math.max(0, before)) : amount;
+        if (delta === 0 && kind === "sub") continue; // 余额已为 0，扣不动
+        const after = before + delta;
+        stmts.push(env.DB.prepare(
+          `UPDATE students SET balance = ?, total_in = total_in + ?, total_out = total_out + ? WHERE id = ?`
+        ).bind(after, delta > 0 ? delta : 0, delta < 0 ? -delta : 0, row.id));
+        stmts.push(env.DB.prepare(
+          `INSERT INTO transactions (class_id, student_id, operator_id, operator_name, rule_id, rule_name, amount, kind, category, reason, balance_after, ym, ymd)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        ).bind(classId, row.id, sess.id, sess.name, ruleId, ruleName, Math.abs(delta), kind === "sub" ? "out" : "in", category, note, after, ym, ymd));
+        affected++;
+      }
+      if (!stmts.length) bad("这些学生余额已为 0，无法继续扣分");
+      for (let i = 0; i < stmts.length; i += 40) await env.DB.batch(stmts.slice(i, i + 40));
+      await audit(env, sess, kind === "sub" ? "points.deduct" : "points.award", "class:" + cls.id,
+        `${note} × ${affected} 人（每人 ${amount}）`, ip);
+      return ok({ affected, amount, kind }, `已为 ${affected} 名学生${kind === "sub" ? "扣" : "加"} ${amount} 德育币`);
+    }
+
+    if (path === "transactions" && method === "GET") {
+      const page = Math.max(1, Number(q.get("page")) || 1);
+      const size = Math.min(MAX_PAGE_SIZE, Math.max(1, Number(q.get("page_size")) || 30));
+      const studentId = q.get("student_id") ? int(q.get("student_id"), 1, 1e9, "学生 ID") : null;
+      const classId = q.get("class_id") ? int(q.get("class_id"), 1, 1e9, "班级 ID") : null;
+      const kind = q.get("kind");
+      let scopeClass = classId;
+
+      if (sess.role === "student") {
+        if (studentId && studentId !== sess.id) forbidden("只能查看自己的流水");
+        if (classId && classId !== sess.classId) forbidden("只能查看本班数据");
+        scopeClass = sess.classId;
+      } else if (classId) {
+        await classAccess(env, sess, classId);
+      } else if (studentId) {
+        const st = await getStudent(env, studentId);
+        await classAccess(env, sess, st.class_id);
+        scopeClass = st.class_id;
+      }
+
+      const conds = [];
+      const args = [];
+      if (studentId) { conds.push("t.student_id = ?"); args.push(studentId); }
+      if (scopeClass) { conds.push("t.class_id = ?"); args.push(scopeClass); }
+      if (kind === "in" || kind === "out") { conds.push("t.kind = ?"); args.push(kind); }
+      if (q.get("ym")) { conds.push("t.ym = ?"); args.push(validMonth(q.get("ym"))); }
+      if (q.get("category")) { conds.push("t.category = ?"); args.push(text(q.get("category"), 10)); }
+      if (!conds.length) bad("请指定班级或学生");
+
+      const where = "WHERE " + conds.join(" AND ");
+      const total = await env.DB.prepare(`SELECT COUNT(*) AS n FROM transactions t ${where}`).bind(...args).first();
+      const rows = await env.DB.prepare(
+        `SELECT t.*, s.name AS student_name, s.student_no
+         FROM transactions t LEFT JOIN students s ON s.id = t.student_id
+         ${where} ORDER BY t.created_at DESC, t.id DESC LIMIT ? OFFSET ?`
+      ).bind(...args, size, (page - 1) * size).all();
+      return ok({ items: rows.results, total: total.n, page, page_size: size });
+    }
+
+    if (seg[0] === "transactions" && seg[1] && method === "DELETE") {
+      requireTeacher(sess);
+      const id = int(seg[1], 1, 1e9, "流水 ID");
+      const tx = await env.DB.prepare("SELECT * FROM transactions WHERE id = ?").bind(id).first();
+      if (!tx) notFound("记录不存在");
+      await assertClassOwner(env, sess, tx.class_id);
+      const delta = tx.kind === "in" ? -tx.amount : tx.amount;
+      await env.DB.batch([
+        env.DB.prepare("UPDATE students SET balance = MAX(0, balance + ?), total_in = MAX(0, total_in - ?), total_out = MAX(0, total_out - ?) WHERE id = ?")
+          .bind(delta, tx.kind === "in" ? tx.amount : 0, tx.kind === "out" ? tx.amount : 0, tx.student_id),
+        env.DB.prepare("DELETE FROM transactions WHERE id = ?").bind(id),
+      ]);
+      await audit(env, sess, "points.revert", "tx:" + id, `${tx.rule_name || tx.category} ${tx.amount}`, ip);
+      return ok({}, "该笔记录已撤销，相应德育币已回滚");
+    }
+
+    if (path === "transactions/export" && method === "GET") {
+      requireTeacher(sess);
+      const classId = int(q.get("class_id"), 1, 1e9, "班级 ID");
+      const cls = await classAccess(env, sess, classId);
+      const ym = q.get("ym") ? validMonth(q.get("ym")) : null;
+      const rows = (await env.DB.prepare(
+        `SELECT t.*, s.name AS student_name, s.student_no FROM transactions t
+         LEFT JOIN students s ON s.id = t.student_id
+         WHERE t.class_id = ?${ym ? " AND t.ym = ?" : ""} ORDER BY t.created_at DESC`
+      ).bind(classId, ...(ym ? [ym] : [])).all()).results;
+      const head = ["时间", "学号", "姓名", "类型", "事由", "分类", "变动", "变动后余额", "操作人"];
+      const lines = [head.join(",")];
+      for (const r of rows) {
+        const d = new Date(r.created_at * 1000 + 8 * 3600 * 1000).toISOString().replace("T", " ").slice(0, 16);
+        lines.push([
+          d, r.student_no, r.student_name, r.kind === "in" ? "存入" : "支出",
+          r.reason, r.category, (r.kind === "in" ? "+" : "-") + r.amount, r.balance_after, r.operator_name,
+        ].map(csvCell).join(","));
+      }
+      const filename = `${cls.name}-德育流水-${ym || "全部"}.csv`;
+      return new Response("\uFEFF" + lines.join("\r\n"), {
+        headers: {
+          "content-type": "text/csv; charset=utf-8",
+          "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`,
+        },
+      });
+    }
+
+    /* ===================== 商城商品 ===================== */
+    if (path === "items" && method === "GET") {
+      let classId = q.get("class_id") ? int(q.get("class_id"), 1, 1e9, "班级 ID") : null;
+      if (sess.role === "student") {
+        if (classId && classId !== sess.classId) forbidden("只能查看本班商城");
+        classId = sess.classId;
+      } else if (classId) {
+        await classAccess(env, sess, classId);
+      } else bad("请指定班级");
+      const rows = await env.DB.prepare(
+        "SELECT * FROM items WHERE class_id = ? AND enabled = 1 ORDER BY cost, id"
+      ).bind(classId).all();
+      return ok(rows.results);
+    }
+
+    if (path === "items" && method === "POST") {
+      requireTeacher(sess);
+      const body = await readJson(request);
+      const classId = int(body.class_id, 1, 1e9, "班级 ID");
+      await assertClassOwner(env, sess, classId);
+      const name = text(body.name, 30, "商品名称");
+      const cost = int(body.cost, 1, 9999, "所需德育币");
+      const stock = body.stock === undefined || body.stock === "" ? -1 : int(body.stock, -1, 9999, "库存");
+      const icon = text(body.icon, 4) || "🎁";
+      const description = text(body.description, 80);
+      const res = await env.DB.prepare(
+        "INSERT INTO items (class_id, name, cost, stock, icon, description) VALUES (?, ?, ?, ?, ?, ?)"
+      ).bind(classId, name, cost, stock, icon, description).run();
+      return ok({ id: res.meta.last_row_id }, "商品已上架");
+    }
+
+    if (seg[0] === "items" && seg[1]) {
+      const iid = int(seg[1], 1, 1e9, "商品 ID");
+      const item = await env.DB.prepare("SELECT * FROM items WHERE id = ?").bind(iid).first();
+      if (!item) notFound("商品不存在");
+      await assertClassOwner(env, sess, item.class_id);
+
+      if (method === "PATCH") {
+        const body = await readJson(request);
+        const name = text(body.name, 30) || item.name;
+        const cost = body.cost === undefined ? item.cost : int(body.cost, 1, 9999, "所需德育币");
+        const stock = body.stock === undefined ? item.stock : int(body.stock, -1, 9999, "库存");
+        const icon = text(body.icon, 4) || item.icon;
+        const description = body.description === undefined ? item.description : text(body.description, 80);
+        const enabled = body.enabled === undefined ? item.enabled : (body.enabled ? 1 : 0);
+        await env.DB.prepare(
+          "UPDATE items SET name = ?, cost = ?, stock = ?, icon = ?, description = ?, enabled = ? WHERE id = ?"
+        ).bind(name, cost, stock, icon, description, enabled, iid).run();
+        return ok({}, "商品已更新");
+      }
+      if (method === "DELETE") {
+        await env.DB.prepare("DELETE FROM items WHERE id = ?").bind(iid).run();
+        return ok({}, "商品已下架");
+      }
+    }
+
+    /* ===================== 兑换 ===================== */
+    if (path === "redemptions" && method === "POST") {
+      if (sess.role !== "student") bad("请用学生账号兑换");
+      const body = await readJson(request);
+      const itemId = int(body.item_id, 1, 1e9, "商品 ID");
+      const item = await env.DB.prepare("SELECT * FROM items WHERE id = ? AND enabled = 1").bind(itemId).first();
+      if (!item) notFound("商品已下架");
+      if (item.class_id !== sess.classId) forbidden("只能兑换本班商品");
+      if (item.stock !== -1 && item.stock <= 0) bad("该商品已兑完");
+      const st = await getStudent(env, sess.id);
+      if (st.balance < item.cost) bad(`德育币不足，还需 ${item.cost - st.balance} 枚`);
+      const pending = await env.DB.prepare(
+        "SELECT COUNT(*) AS n FROM redemptions WHERE student_id = ? AND status = 'pending'"
+      ).bind(sess.id).first();
+      if (pending.n >= 3) bad("你还有 3 个兑换申请待审批，请等待老师处理");
+      const res = await env.DB.prepare(
+        "INSERT INTO redemptions (class_id, student_id, item_id, item_name, cost) VALUES (?, ?, ?, ?, ?)"
+      ).bind(sess.classId, sess.id, item.id, item.name, item.cost).run();
+      return ok({ id: res.meta.last_row_id }, "兑换申请已提交，等待老师审批");
+    }
+
+    if (path === "redemptions" && method === "GET") {
+      if (sess.role === "student") {
+        const rows = await env.DB.prepare(
+          "SELECT * FROM redemptions WHERE student_id = ? ORDER BY created_at DESC LIMIT 50"
+        ).bind(sess.id).all();
+        return ok(rows.results);
+      }
+      const classId = q.get("class_id") ? int(q.get("class_id"), 1, 1e9, "班级 ID") : null;
+      if (!classId) bad("请指定班级");
+      await classAccess(env, sess, classId);
+      const status = q.get("status");
+      const conds = ["r.class_id = ?"];
+      const args = [classId];
+      if (status === "pending" || status === "approved" || status === "rejected") {
+        conds.push("r.status = ?"); args.push(status);
+      }
+      const rows = await env.DB.prepare(
+        `SELECT r.*, s.name AS student_name, s.student_no FROM redemptions r
+         LEFT JOIN students s ON s.id = r.student_id
+         WHERE ${conds.join(" AND ")} ORDER BY (r.status = 'pending') DESC, r.created_at DESC LIMIT 200`
+      ).bind(...args).all();
+      return ok(rows.results);
+    }
+
+    if (seg[0] === "redemptions" && seg[1] && seg[2] === "review" && method === "POST") {
+      requireTeacher(sess);
+      const rid = int(seg[1], 1, 1e9, "申请 ID");
+      const row = await env.DB.prepare("SELECT * FROM redemptions WHERE id = ?").bind(rid).first();
+      if (!row) notFound("申请不存在");
+      await assertClassOwner(env, sess, row.class_id);
+      if (row.status !== "pending") bad("该申请已处理");
+      const body = await readJson(request);
+      const action = body.action === "reject" ? "reject" : "approve";
+      const note = text(body.note, 80);
+
+      if (action === "reject") {
+        await env.DB.prepare(
+          "UPDATE redemptions SET status = 'rejected', note = ?, reviewer_id = ?, reviewer_name = ?, reviewed_at = unixepoch() WHERE id = ?"
+        ).bind(note, sess.id, sess.name, rid).run();
+        return ok({}, "已驳回该申请");
+      }
+
+      const st = await getStudent(env, row.student_id);
+      if (st.balance < row.cost) bad(`该学生当前余额 ${st.balance} 枚，不足以兑换（需要 ${row.cost} 枚）`);
+      const item = row.item_id ? await env.DB.prepare("SELECT * FROM items WHERE id = ?").bind(row.item_id).first() : null;
+      if (item && item.stock !== -1 && item.stock <= 0) bad("商品已兑完，请先补充库存或驳回");
+      const after = st.balance - row.cost;
+      const { ym, ymd } = bjParts();
+      const stmts = [
+        env.DB.prepare("UPDATE students SET balance = ?, total_out = total_out + ? WHERE id = ?")
+          .bind(after, row.cost, st.id),
+        env.DB.prepare(
+          `INSERT INTO transactions (class_id, student_id, operator_id, operator_name, rule_id, rule_name, amount, kind, category, reason, balance_after, ym, ymd)
+           VALUES (?, ?, ?, ?, NULL, ?, ?, 'out', '兑换', ?, ?, ?, ?)`
+        ).bind(row.class_id, st.id, sess.id, sess.name, row.item_name, row.cost, `兑换「${row.item_name}」`, after, ym, ymd),
+        env.DB.prepare(
+          "UPDATE redemptions SET status = 'approved', note = ?, reviewer_id = ?, reviewer_name = ?, reviewed_at = unixepoch() WHERE id = ?"
+        ).bind(note, sess.id, sess.name, rid),
+      ];
+      if (item && item.stock !== -1) {
+        stmts.push(env.DB.prepare("UPDATE items SET stock = MAX(0, stock - 1) WHERE id = ?").bind(item.id));
+      }
+      await env.DB.batch(stmts);
+      await audit(env, sess, "redeem.approve", "redemption:" + rid, `${st.name} 兑换 ${row.item_name} -${row.cost}`, ip);
+      return ok({ balance: after }, "已通过兑换申请");
+    }
+
+    /* ===================== 统计 / 排行 ===================== */
+    if (path === "stats" && method === "GET") {
+      const classId = q.get("class_id") ? int(q.get("class_id"), 1, 1e9, "班级 ID") : null;
+      if (sess.role === "student") forbidden("学生账号请使用个人接口");
+      if (!classId) {
+        requireAdmin(sess);
+        return ok(await schoolStats(env));
+      }
+      const cls = await classAccess(env, sess, classId);
+      return ok(await classStats(env, cls));
+    }
+
+    if (path === "school/overview" && method === "GET") {
+      requireAdmin(sess);
+      return ok(await schoolStats(env));
+    }
+
+    if (path === "leaderboard" && method === "GET") {
+      let classId = q.get("class_id") ? int(q.get("class_id"), 1, 1e9, "班级 ID") : null;
+      const scope = q.get("scope") === "school" ? "school" : "class";
+      const ym = q.get("ym") && q.get("ym") !== "all" ? validMonth(q.get("ym")) : null;
+
+      if (sess.role === "student") {
+        classId = sess.classId;
+      } else if (scope === "school") {
+        requireAdmin(sess);
+      } else if (classId) {
+        await classAccess(env, sess, classId);
+      } else bad("请指定班级");
+
+      if (scope === "school") {
+        const col = ym ? "m.total" : "s.balance";
+        const join = ym
+          ? `LEFT JOIN (SELECT student_id, SUM(CASE WHEN kind='in' THEN amount ELSE -amount END) AS total
+                        FROM transactions WHERE ym = ? GROUP BY student_id) m ON m.student_id = s.id`
+          : "";
+        const rows = await env.DB.prepare(
+          `SELECT s.id, s.name, s.student_no, s.class_id, c.name AS class_name,
+                  ${ym ? "COALESCE(m.total, 0)" : "s.balance"} AS score
+           FROM students s JOIN classes c ON c.id = s.class_id ${join}
+           ${ym ? "WHERE m.total > 0" : ""}
+           ORDER BY score DESC, s.id LIMIT 30`
+        ).bind(...(ym ? [ym] : [])).all();
+        return ok({ scope: "school", ym, items: rows.results });
+      }
+
+      const rows = ym
+        ? (await env.DB.prepare(
+            `SELECT s.id, s.name, s.student_no, SUM(CASE WHEN t.kind = 'in' THEN t.amount ELSE -t.amount END) AS score
+             FROM students s JOIN transactions t ON t.student_id = s.id AND t.ym = ?
+             WHERE s.class_id = ? GROUP BY s.id ORDER BY score DESC, s.id LIMIT 50`
+          ).bind(ym, classId).all()).results
+        : (await env.DB.prepare(
+            `SELECT id, name, student_no, balance AS score FROM students WHERE class_id = ? ORDER BY balance DESC, id LIMIT 50`
+          ).bind(classId).all()).results;
+      return ok({ scope: "class", class_id: classId, ym, items: rows });
+    }
+
+    if (path === "report" && method === "GET") {
+      const month = q.get("month") ? validMonth(q.get("month")) : bjParts().ym;
+      const studentId = q.get("student_id") ? int(q.get("student_id"), 1, 1e9, "学生 ID") : null;
+      if (sess.role === "student") {
+        if (studentId && studentId !== sess.id) forbidden("只能查看自己的报告");
+        return ok(await studentReport(env, sess.id, month));
+      }
+      if (studentId) {
+        const st = await getStudent(env, studentId);
+        await classAccess(env, sess, st.class_id);
+        return ok(await studentReport(env, studentId, month));
+      }
+      const classId = q.get("class_id") ? int(q.get("class_id"), 1, 1e9, "班级 ID") : null;
+      if (!classId) bad("请指定学生或班级");
+      const cls = await classAccess(env, sess, classId);
+      return ok(await classReport(env, cls, month));
+    }
+
+    /* ===================== 管理员 ===================== */
+    if (path === "admin/users" && method === "GET") {
+      requireAdmin(sess);
+      const rows = (await env.DB.prepare(
+        `SELECT u.id, u.username, u.name, u.school, u.created_at,
+           CASE WHEN u.role = 'admin' OR u.username = ? THEN 'admin' ELSE 'teacher' END AS role,
+           (SELECT COUNT(*) FROM classes c WHERE c.owner_id = u.id) AS class_count,
+           (SELECT COUNT(*) FROM students s WHERE s.class_id IN (SELECT id FROM classes c WHERE c.owner_id = u.id)) AS student_count
+         FROM users u ORDER BY u.id`
+      ).bind(env.ADMIN_USERNAME || "\u0000").all()).results;
+      return ok(rows);
+    }
+
+    if (seg[0] === "admin" && seg[1] === "users" && seg[2] && seg[3] === "role" && method === "POST") {
+      requireAdmin(sess);
+      const uid = int(seg[2], 1, 1e9, "用户 ID");
+      const body = await readJson(request);
+      const role = body.role === "admin" ? "admin" : "teacher";
+      if (uid === sess.id && role !== "admin") bad("不能取消自己的管理员权限");
+      const admins = await env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'admin'").first();
+      const target = await env.DB.prepare("SELECT role FROM users WHERE id = ?").bind(uid).first();
+      if (!target) notFound("用户不存在");
+      if (target.role === "admin" && role !== "admin" && admins.n <= 1) bad("系统至少保留一位管理员");
+      await env.DB.prepare("UPDATE users SET role = ? WHERE id = ?").bind(role, uid).run();
+      await audit(env, sess, "admin.role", "user:" + uid, role, ip);
+      return ok({}, role === "admin" ? "已设为学校管理员" : "已取消管理员权限");
+    }
+
+    if (path === "admin/audit" && method === "GET") {
+      requireAdmin(sess);
+      const limit = Math.min(200, Math.max(1, Number(q.get("limit")) || 50));
+      const rows = await env.DB.prepare(
+        "SELECT * FROM audit_logs ORDER BY created_at DESC, id DESC LIMIT ?"
+      ).bind(limit).all();
+      return ok(rows.results);
+    }
+
+    if (path === "admin/reset-stats" && method === "POST") {
+      requireAdmin(sess);
+      const body = await readJson(request);
+      if (body.confirm !== "RESET") bad("请输入 RESET 确认重置");
+      await env.DB.batch([
+        env.DB.prepare("UPDATE students SET balance = 0, total_in = 0, total_out = 0"),
+        env.DB.prepare("DELETE FROM transactions"),
+        env.DB.prepare("DELETE FROM redemptions"),
+      ]);
+      await audit(env, sess, "admin.reset", "all", "清空全校积分与流水", ip);
+      return ok({}, "已清空全校积分与流水");
+    }
+
+    return fail("NOT_FOUND", "接口不存在：" + path, 404);
+  } catch (e) {
+    if (e instanceof ApiError) return fail(e.code, e.message, e.status, e.details);
+    console.error("api error", path, e && e.stack);
+    return fail("SERVER_ERROR", "服务器暂时无法处理该请求，请稍后再试", 500);
+  }
+}
+
+/* ===================================================================
+   统计实现
+   =================================================================== */
+async function classStats(env, cls) {
+  const { ym, ymd } = bjParts();
+  const base = await env.DB.prepare(
+    `SELECT COUNT(*) AS students, COALESCE(SUM(balance), 0) AS total_balance,
+            COALESCE(SUM(total_in), 0) AS total_in, COALESCE(SUM(total_out), 0) AS total_out
+     FROM students WHERE class_id = ?`
+  ).bind(cls.id).first();
+  const today = await env.DB.prepare(
+    `SELECT COALESCE(SUM(CASE WHEN kind = 'in' THEN amount ELSE 0 END), 0) AS in_sum,
+            COALESCE(SUM(CASE WHEN kind = 'out' THEN amount ELSE 0 END), 0) AS out_sum, COUNT(*) AS cnt
+     FROM transactions WHERE class_id = ? AND ymd = ?`
+  ).bind(cls.id, ymd).first();
+  const month = await env.DB.prepare(
+    `SELECT COALESCE(SUM(CASE WHEN kind = 'in' THEN amount ELSE 0 END), 0) AS in_sum,
+            COALESCE(SUM(CASE WHEN kind = 'out' THEN amount ELSE 0 END), 0) AS out_sum, COUNT(*) AS cnt
+     FROM transactions WHERE class_id = ? AND ym = ?`
+  ).bind(cls.id, ym).first();
+  const pending = await env.DB.prepare(
+    "SELECT COUNT(*) AS n FROM redemptions WHERE class_id = ? AND status = 'pending'"
+  ).bind(cls.id).first();
+  const top = (await env.DB.prepare(
+    "SELECT id, name, student_no, balance FROM students WHERE class_id = ? ORDER BY balance DESC, id LIMIT 6"
+  ).bind(cls.id).all()).results;
+  const recent = (await env.DB.prepare(
+    `SELECT t.*, s.name AS student_name FROM transactions t
+     LEFT JOIN students s ON s.id = t.student_id
+     WHERE t.class_id = ? ORDER BY t.created_at DESC, t.id DESC LIMIT 8`
+  ).bind(cls.id).all()).results;
+  const cats = (await env.DB.prepare(
+    `SELECT category, SUM(amount) AS total, COUNT(*) AS cnt FROM transactions
+     WHERE class_id = ? AND ym = ? AND kind = 'in' GROUP BY category ORDER BY total DESC`
+  ).bind(cls.id, ym).all()).results;
+  const days = (await env.DB.prepare(
+    `SELECT ymd, SUM(CASE WHEN kind = 'in' THEN amount ELSE -amount END) AS net, COUNT(*) AS cnt
+     FROM transactions WHERE class_id = ? AND created_at >= unixepoch() - 13 * 86400
+     GROUP BY ymd ORDER BY ymd`
+  ).bind(cls.id).all()).results;
+  return {
+    class: { id: cls.id, name: cls.name, grade: cls.grade, code: cls.code },
+    students: base.students, total_balance: base.total_balance, total_in: base.total_in, total_out: base.total_out,
+    today_in: today.in_sum, today_out: today.out_sum, today_count: today.cnt,
+    month_in: month.in_sum, month_out: month.out_sum, month_count: month.cnt,
+    pending: pending.n, top, recent, categories: cats, daily: days, ym,
+  };
+}
+
+async function schoolStats(env) {
+  const { ym, ymd } = bjParts();
+  const totals = await env.DB.prepare(
+    `SELECT (SELECT COUNT(*) FROM users) AS users,
+            (SELECT COUNT(*) FROM classes) AS classes,
+            (SELECT COUNT(*) FROM students) AS students,
+            (SELECT COALESCE(SUM(balance), 0) FROM students) AS total_balance`
+  ).first();
+  const today = await env.DB.prepare(
+    `SELECT COUNT(*) AS cnt, COALESCE(SUM(CASE WHEN kind = 'in' THEN amount ELSE 0 END), 0) AS in_sum
+     FROM transactions WHERE ymd = ?`
+  ).bind(ymd).first();
+  const pending = await env.DB.prepare("SELECT COUNT(*) AS n FROM redemptions WHERE status = 'pending'").first();
+  const classes = (await env.DB.prepare(
+    `SELECT c.id, c.name, c.grade, u.name AS owner_name,
+       (SELECT COUNT(*) FROM students s WHERE s.class_id = c.id) AS students,
+       (SELECT COALESCE(SUM(s.balance), 0) FROM students s WHERE s.class_id = c.id) AS total_balance,
+       (SELECT COUNT(*) FROM transactions t WHERE t.class_id = c.id AND t.ym = ?) AS month_count
+     FROM classes c LEFT JOIN users u ON u.id = c.owner_id
+     ORDER BY total_balance DESC LIMIT 60`
+  ).bind(ym).all()).results;
+  return {
+    users: totals.users, classes: totals.classes, students: totals.students,
+    total_balance: totals.total_balance, today_count: today.cnt, today_in: today.in_sum,
+    pending: pending.n, class_list: classes, ym,
+  };
+}
+
+async function studentReport(env, studentId, month) {
+  const st = await getStudent(env, studentId);
+  const sum = await env.DB.prepare(
+    `SELECT COALESCE(SUM(CASE WHEN kind = 'in' THEN amount ELSE 0 END), 0) AS in_sum,
+            COALESCE(SUM(CASE WHEN kind = 'out' THEN amount ELSE 0 END), 0) AS out_sum,
+            COUNT(*) AS cnt
+     FROM transactions WHERE student_id = ? AND ym = ?`
+  ).bind(studentId, month).first();
+  const cats = (await env.DB.prepare(
+    `SELECT category, SUM(amount) AS total, COUNT(*) AS cnt FROM transactions
+     WHERE student_id = ? AND ym = ? AND kind = 'in' GROUP BY category ORDER BY total DESC`
+  ).bind(studentId, month).all()).results;
+  const rules = (await env.DB.prepare(
+    `SELECT rule_name, category, SUM(amount) AS total, COUNT(*) AS cnt FROM transactions
+     WHERE student_id = ? AND ym = ? AND kind = 'in' GROUP BY rule_name ORDER BY total DESC LIMIT 6`
+  ).bind(studentId, month).all()).results;
+  const rank = await env.DB.prepare(
+    `SELECT COUNT(*) + 1 AS r FROM students s2
+     WHERE s2.class_id = ? AND (
+       SELECT COALESCE(SUM(CASE WHEN t.kind = 'in' THEN t.amount ELSE -t.amount END), 0)
+       FROM transactions t WHERE t.student_id = s2.id AND t.ym = ?)
+     > (SELECT COALESCE(SUM(CASE WHEN t.kind = 'in' THEN t.amount ELSE -t.amount END), 0)
+        FROM transactions t WHERE t.student_id = ? AND t.ym = ?)`
+  ).bind(st.class_id, month, studentId, month).first();
+  const peers = await env.DB.prepare("SELECT COUNT(*) AS n FROM students WHERE class_id = ?").bind(st.class_id).first();
+  const list = (await env.DB.prepare(
+    `SELECT t.*, t.reason FROM transactions t WHERE t.student_id = ? AND t.ym = ? ORDER BY t.created_at DESC LIMIT 100`
+  ).bind(studentId, month).all()).results;
+  return {
+    student: studentOut(st), class_name: st.class_name, month,
+    month_in: sum.in_sum, month_out: sum.out_sum, month_count: sum.cnt,
+    categories: cats, top_rules: rules, rank: rank ? rank.r : peers.n, peers: peers.n, items: list,
+  };
+}
+
+async function classReport(env, cls, month) {
+  const sum = await env.DB.prepare(
+    `SELECT COALESCE(SUM(CASE WHEN kind = 'in' THEN amount ELSE 0 END), 0) AS in_sum,
+            COALESCE(SUM(CASE WHEN kind = 'out' THEN amount ELSE 0 END), 0) AS out_sum,
+            COUNT(*) AS cnt
+     FROM transactions WHERE class_id = ? AND ym = ?`
+  ).bind(cls.id, month).first();
+  const cats = (await env.DB.prepare(
+    `SELECT category, SUM(amount) AS total, COUNT(*) AS cnt FROM transactions
+     WHERE class_id = ? AND ym = ? AND kind = 'in' GROUP BY category ORDER BY total DESC`
+  ).bind(cls.id, month).all()).results;
+  const students = (await env.DB.prepare(
+    `SELECT s.id, s.name, s.student_no,
+       COALESCE(SUM(CASE WHEN t.kind = 'in' THEN t.amount ELSE 0 END), 0) AS in_sum,
+       COALESCE(SUM(CASE WHEN t.kind = 'out' THEN t.amount ELSE 0 END), 0) AS out_sum,
+       COALESCE(SUM(CASE WHEN t.kind = 'in' THEN t.amount ELSE -t.amount END), 0) AS net,
+       COUNT(t.id) AS cnt
+     FROM students s LEFT JOIN transactions t ON t.student_id = s.id AND t.ym = ?
+     WHERE s.class_id = ? GROUP BY s.id ORDER BY net DESC, s.id`
+  ).bind(month, cls.id).all()).results;
+  const days = (await env.DB.prepare(
+    `SELECT ymd, SUM(CASE WHEN kind = 'in' THEN amount ELSE -amount END) AS net, COUNT(*) AS cnt
+     FROM transactions WHERE class_id = ? AND ym = ? GROUP BY ymd ORDER BY ymd`
+  ).bind(cls.id, month).all()).results;
+  return {
+    class: { id: cls.id, name: cls.name, grade: cls.grade },
+    month, month_in: sum.in_sum, month_out: sum.out_sum, month_count: sum.cnt,
+    categories: cats, students, daily: days,
+    active_students: students.filter((s) => s.cnt > 0).length,
+  };
+}

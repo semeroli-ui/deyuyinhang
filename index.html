@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0d4a41">
+<title>德育银行 · 把好习惯存进银行，让成长看得见</title>
+<meta name="description" content="面向中小学的德育积分系统：教师一键记录好人好事，学生拥有自己的德育存折，用积分兑换奖励，月度成长报告一目了然。">
+<meta property="og:title" content="德育银行 · 学生成长积分系统">
+<meta property="og:description" content="把好习惯存进银行，让成长看得见。班主任的德育记录工具，学生的成长存折。">
+<meta property="og:type" content="website">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="site.webmanifest">
+<link rel="stylesheet" href="landing.css">
+</head>
+<body>
+
+<header class="nav">
+  <a class="logo" href="./">
+    <span class="coin">德</span>
+    <span class="logo-text"><b>德育银行</b><i>DEYU BANK</i></span>
+  </a>
+  <nav class="nav-links">
+    <a href="#features">功能</a>
+    <a href="#how">怎么用</a>
+    <a href="#roles">教师 / 学生</a>
+  </nav>
+  <a class="btn btn-primary btn-sm" href="#auth" data-focus="auth">立即登录</a>
+</header>
+
+<main>
+  <section class="hero">
+    <div class="hero-glow"></div>
+    <div class="hero-copy">
+      <div class="eyebrow">中小学德育 · 成长积分</div>
+      <h1>把好习惯存进银行<br>让成长<em>看得见</em></h1>
+      <p class="lead">
+        一次主动的帮助、一次认真的值日，都值得被记录。
+        德育银行给学生一本透明的存折：每一枚德育币都有来源，
+        每一次进步都能兑换成看得见的奖励。
+      </p>
+      <div class="hero-actions">
+        <a class="btn btn-primary btn-lg" href="#auth" data-tab="teacher">教师登录 / 注册</a>
+        <a class="btn btn-lg" href="#auth" data-tab="student">我是学生</a>
+      </div>
+      <ul class="hero-points">
+        <li><span class="tick">✓</span>3 秒完成一次加分，支持整班批量</li>
+        <li><span class="tick">✓</span>余额、流水、排行榜实时同步</li>
+        <li><span class="tick">✓</span>月度报告一键打印给家长看</li>
+      </ul>
+      <div class="hero-stats">
+        <div><b>15</b><span>条内置德育事由</span></div>
+        <div><b>3</b><span>种角色：教师 / 学生 / 管理员</span></div>
+        <div><b>0</b><span>安装成本，打开即用</span></div>
+      </div>
+    </div>
+
+    <div class="auth-card" id="auth">
+      <div class="auth-head">
+        <h2 id="auth-title">登录德育银行</h2>
+        <p id="auth-sub">老师用账号，学生用班级口令 + 学号</p>
+      </div>
+      <div class="tabs" role="tablist">
+        <button class="tab active" data-tab="teacher" role="tab">教师</button>
+        <button class="tab" data-tab="student" role="tab">学生</button>
+      </div>
+
+      <form class="auth-form" id="form-teacher" data-mode="teacher">
+        <label class="field"><span>用户名</span>
+          <input class="input" name="username" autocomplete="username" placeholder="手机号 / 姓名拼音均可" required></label>
+        <label class="field"><span>密码</span>
+          <input class="input" name="password" type="password" autocomplete="current-password" placeholder="至少 6 位" required></label>
+        <div class="err" id="err-teacher"></div>
+        <button class="btn btn-primary btn-block btn-lg" type="submit" data-submit>登录</button>
+        <div class="switch-line">还没有账号？<button type="button" class="link" id="to-register">注册教师账号</button></div>
+      </form>
+
+      <form class="auth-form" id="form-student" data-mode="student" style="display:none">
+        <label class="field"><span>班级口令</span>
+          <input class="input mono" name="code" maxlength="8" placeholder="6 位字母数字，老师发的" style="letter-spacing:.18em;text-transform:uppercase" required></label>
+        <div class="row2">
+          <label class="field"><span>学号</span><input class="input" name="no" maxlength="20" placeholder="如 01" required></label>
+          <label class="field"><span>密码</span><input class="input" name="password" type="password" autocomplete="current-password" placeholder="初始 123456" required></label>
+        </div>
+        <div class="err" id="err-student"></div>
+        <button class="btn btn-primary btn-block btn-lg" type="submit" data-submit>查看我的存折</button>
+        <div class="switch-line">不知道口令？问问班主任</div>
+      </form>
+
+      <form class="auth-form" id="form-register" data-mode="register" style="display:none">
+        <div class="row2">
+          <label class="field"><span>姓名</span><input class="input" name="name" maxlength="20" placeholder="王老师" required></label>
+          <label class="field"><span>用户名</span><input class="input" name="username" maxlength="30" placeholder="登录用，字母数字" required></label>
+        </div>
+        <label class="field"><span>密码</span>
+          <input class="input" name="password" type="password" autocomplete="new-password" placeholder="至少 6 位" required></label>
+        <label class="field"><span>学校（可选）</span><input class="input" name="school" maxlength="40" placeholder="如：育才小学"></label>
+        <div class="err" id="err-register"></div>
+        <button class="btn btn-primary btn-block btn-lg" type="submit" data-submit>创建账号并登录</button>
+        <div class="switch-line">已有账号？<button type="button" class="link" id="to-login">返回登录</button></div>
+      </form>
+
+      <div class="auth-note">
+        <span class="dot"></span>数据仅存储于 Cloudflare，不采集学生手机号与身份证信息
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="features">
+    <div class="section-head">
+      <div class="eyebrow">核心功能</div>
+      <h2>德育管理，本来就该这么简单</h2>
+      <p>为班主任设计的工作流：少点几下、少填几栏、少解释几遍。</p>
+    </div>
+    <div class="feature-grid">
+      <article class="feature">
+        <div class="fico">⚡</div>
+        <h3>一键加分台</h3>
+        <p>点学生 → 选事由 → 提交。支持整班全选、批量记录，课堂上一个课间就能记完一整天的好人好事。</p>
+      </article>
+      <article class="feature">
+        <div class="fico">📖</div>
+        <h3>透明的德育存折</h3>
+        <p>每一枚币都有时间、事由、老师和变动后余额。学生自己能看到来路，家长问起来也有据可查。</p>
+      </article>
+      <article class="feature">
+        <div class="fico">🎁</div>
+        <h3>德育商城</h3>
+        <p>免作业卡、换座位卡、图书优先借阅……老师自定义奖品与价格，学生申请、老师审批，扣币自动完成。</p>
+      </article>
+      <article class="feature">
+        <div class="fico">🏆</div>
+        <h3>双榜单排行</h3>
+        <p>累计余额榜看长期积累，本月净增榜看当下努力，避免"老本厚的永远第一"，让后来者也有机会。</p>
+      </article>
+      <article class="feature">
+        <div class="fico">📊</div>
+        <h3>月度成长报告</h3>
+        <p>加分构成、每日趋势、学生覆盖率、人均净增，一页看清班级德育状况，可直接打印进家校联系册。</p>
+      </article>
+      <article class="feature">
+        <div class="fico">🔐</div>
+        <h3>数据与权限</h3>
+        <p>密码加盐哈希存储，登录 7 天有效；教师只能管自己的班，管理员可查全校，关键操作全部留痕。</p>
+      </article>
+    </div>
+  </section>
+
+  <section class="section steps-section" id="how">
+    <div class="section-head">
+      <div class="eyebrow">三步开始</div>
+      <h2>十分钟建好一个班</h2>
+    </div>
+    <div class="steps">
+      <div class="step">
+        <div class="step-no">01</div>
+        <h3>注册并建班</h3>
+        <p>用姓名和密码注册教师账号，创建班级后系统会生成 6 位班级口令。</p>
+      </div>
+      <div class="step">
+        <div class="step-no">02</div>
+        <h3>粘贴名单</h3>
+        <p>从 Excel 复制「学号 + 姓名」两列直接粘贴导入，自动生成学生账号，初始密码 123456。</p>
+      </div>
+      <div class="step">
+        <div class="step-no">03</div>
+        <h3>开始记录</h3>
+        <p>把口令发给学生，他们就能登录看存折；老师在加分台随手一记，成长就开始积累了。</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="section roles" id="roles">
+    <div class="role-card teacher">
+      <div class="role-tag">教师</div>
+      <h3>你的德育工作台</h3>
+      <ul>
+        <li>工作台：今日发放、本月累计、待审批一眼看清</li>
+        <li>加分台：批量选择学生，常用事由一键套用</li>
+        <li>流水：按学生 / 类型 / 月份筛选，可撤销误操作</li>
+        <li>商城：自定义奖品与价格，审批兑换申请</li>
+        <li>报告：月度班级报告，支持打印与 CSV 导出</li>
+      </ul>
+    </div>
+    <div class="role-card student">
+      <div class="role-tag">学生</div>
+      <h3>你的一本成长存折</h3>
+      <ul>
+        <li>余额与等级：从「存折新手」到「德育之星」</li>
+        <li>明细：每一笔加分都有事由和老师署名</li>
+        <li>商城：用攒下的德育币换喜欢的奖励</li>
+        <li>排行榜：本月榜、累计榜，看看自己和同学</li>
+        <li>报告：本月小结，知道自己哪里做得好</li>
+      </ul>
+    </div>
+    <div class="role-card admin">
+      <div class="role-tag">学校</div>
+      <h3>全校德育看板</h3>
+      <ul>
+        <li>全校概览：班级数、学生数、总币量、活跃度</li>
+        <li>账号管理：教师注册、管理员授权</li>
+        <li>操作日志：关键操作留痕，可回溯</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="cta-band">
+    <div>
+      <h2>今天的好表现，值得被存下来</h2>
+      <p>不用装 App，不用买服务器，手机和电脑都能用。</p>
+    </div>
+    <a class="btn btn-gold btn-lg" href="#auth" data-tab="teacher">免费开始使用</a>
+  </section>
+</main>
+
+<footer class="foot">
+  <div class="foot-left">
+    <span class="coin small">德</span>
+    <div><b>德育银行</b><span>面向中小学的成长积分系统</span></div>
+  </div>
+  <div class="foot-right">
+    <span>数据存储于 Cloudflare D1</span>
+    <span>·</span>
+    <span>不采集学生隐私信息</span>
+  </div>
+</footer>
+
+<script src="landing.js"></script>
+</body>
+</html>

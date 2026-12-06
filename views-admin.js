@@ -1,0 +1,119 @@
+/* =============================================================
+   德育银行 · 学校管理员视图
+   ============================================================= */
+(function () {
+  const D = window.DYH;
+  const { esc, fmt, icon, api } = D;
+
+  /* ---------------- 全校概览 ---------------- */
+  D.views["admin:school"] = async function () {
+    const d = await api("school/overview");
+    D.setTop("全校概览", `共 ${d.classes} 个班级 · ${d.students} 名学生`,
+      `<button class="btn" data-act="go" data-view="accounts">${icon("shield")}教师账号</button>`);
+
+    document.getElementById("content").innerHTML = `
+      <div class="grid grid-4" style="margin-bottom:16px">
+        <div class="card kpi"><div class="label"><span class="dot"></span>全校德育币</div>
+          <div class="value">${fmt.num(d.total_balance)}<small>枚</small></div>
+          <div class="foot">人均 ${d.students ? Math.round(d.total_balance / d.students) : 0} 枚</div></div>
+        <div class="card kpi"><div class="label"><span class="dot" style="background:var(--in)"></span>今日发放</div>
+          <div class="value" style="color:var(--in)">+${fmt.num(d.today_in)}<small>枚</small></div>
+          <div class="foot">${d.today_count} 笔记录</div></div>
+        <div class="card kpi"><div class="label"><span class="dot" style="background:var(--gold)"></span>学生覆盖</div>
+          <div class="value">${d.students}<small>人</small></div>
+          <div class="foot">分布在 ${d.classes} 个班级</div></div>
+        <div class="card kpi accent"><div class="label"><span class="dot" style="background:var(--out)"></span>待审批</div>
+          <div class="value">${d.pending}<small>个</small></div>
+          <div class="foot">${d.users} 位教师使用</div></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h3>班级概览</h3><div class="spacer"></div><span class="hint">按总余额排序</span></div>
+        <div class="table-wrap"><table class="tbl">
+          <thead><tr><th>班级</th><th>班主任</th><th style="text-align:right">学生</th><th style="text-align:right">总余额</th><th style="text-align:right">本月记录</th><th></th></tr></thead>
+          <tbody>${d.class_list.length ? d.class_list.map((c) => `
+            <tr><td><b style="font-weight:600">${esc(c.name)}</b><div class="td-muted">${esc(c.grade || "")}</div></td>
+              <td class="td-muted">${esc(c.owner_name || "—")}</td>
+              <td style="text-align:right" class="mono">${c.students}</td>
+              <td style="text-align:right" class="mono"><b>${fmt.num(c.total_balance)}</b></td>
+              <td style="text-align:right" class="mono td-muted">${c.month_count}</td>
+              <td style="text-align:right"><button class="btn btn-sm" data-act="admin-open-class" data-id="${c.id}">进入</button></td>
+            </tr>`).join("") : `<tr><td colspan="6">${D.empty("🏫", "还没有班级")}</td></tr>`}</tbody>
+        </table></div>
+      </div>
+      <div class="notice brand" style="margin-top:16px">${icon("info")}
+        <div>管理员可以查看并进入所有班级，但日常加减分仍建议由班主任操作，保证记录人和责任清晰。</div></div>`;
+  };
+  D.actions["admin-open-class"] = async (el) => {
+    if (!D.state.classes.some((c) => String(c.id) === el.dataset.id)) {
+      // 管理员班级列表来自 classes 接口，通常已包含全部班级
+      D.state.classes = await api("classes");
+    }
+    D.state.classId = Number(el.dataset.id);
+    localStorage.setItem("dyh.class", String(D.state.classId));
+    D.go("home");
+  };
+
+  /* ---------------- 教师账号 ---------------- */
+  D.views["admin:accounts"] = async function () {
+    const users = await api("admin/users");
+    D.setTop("教师账号", `${users.length} 个账号 · 管理员可调整权限`, "");
+    document.getElementById("content").innerHTML = `
+      <div class="card">
+        <div class="card-head"><h3>账号列表</h3><div class="spacer"></div><span class="hint">新教师请自行在首页注册</span></div>
+        <div class="table-wrap"><table class="tbl">
+          <thead><tr><th>姓名</th><th>用户名</th><th>角色</th><th style="text-align:right">班级</th><th style="text-align:right">学生</th><th>注册时间</th><th></th></tr></thead>
+          <tbody>${users.map((u) => `
+            <tr>
+              <td><b style="font-weight:600">${esc(u.name)}</b></td>
+              <td class="mono td-muted">${esc(u.username)}</td>
+              <td><span class="chip ${u.role === "admin" ? "gold" : ""}">${u.role === "admin" ? "学校管理员" : "教师"}</span></td>
+              <td style="text-align:right" class="mono">${u.class_count}</td>
+              <td style="text-align:right" class="mono">${u.student_count}</td>
+              <td class="td-muted">${esc(fmt.time(u.created_at))}</td>
+              <td style="text-align:right">${String(u.id) === String(D.state.me.profile.id)
+                ? `<span class="chip">当前账号</span>`
+                : `<button class="btn btn-sm btn-ghost" data-act="role-toggle" data-id="${u.id}" data-role="${u.role}">${u.role === "admin" ? "取消管理员" : "设为管理员"}</button>`}</td>
+            </tr>`).join("")}</tbody>
+        </table></div>
+      </div>
+      <div class="card card-pad" style="margin-top:14px;font-size:12px;color:var(--muted);line-height:1.9">
+        <b style="color:var(--ink-2)">权限说明</b>：教师只能管理自己创建的班级；学校管理员可以查看全校所有班级数据、调整账号权限、查看操作日志。
+        系统至少保留一位管理员，且不能取消自己的管理员权限。
+      </div>`;
+  };
+  D.actions["role-toggle"] = async (el) => {
+    const next = el.dataset.role === "admin" ? "teacher" : "admin";
+    const ok = await D.confirm(next === "admin" ? "设为学校管理员" : "取消管理员权限",
+      next === "admin" ? "该账号将可以查看全校所有班级数据。" : "该账号将只能管理自己的班级。", "确认");
+    if (!ok) return;
+    try {
+      await api(`admin/users/${el.dataset.id}/role`, { method: "POST", body: { role: next } });
+      D.toast("权限已更新", "ok"); D.renderPage("accounts");
+    } catch (e) { D.toast(e.message, "err"); }
+  };
+
+  /* ---------------- 操作日志 ---------------- */
+  D.views["admin:audit"] = async function () {
+    const rows = await api("admin/audit?limit=120");
+    const label = {
+      "register": "注册账号", "class.create": "创建班级", "class.delete": "删除班级", "class.rotate": "更换口令",
+      "student.import": "导入名单", "student.delete": "删除学生", "student.reset": "重置密码",
+      "points.award": "加分", "points.deduct": "扣分", "points.revert": "撤销记录",
+      "redeem.approve": "通过兑换", "password.change": "修改密码", "admin.role": "调整权限", "admin.reset": "清空数据",
+    };
+    D.setTop("操作日志", "关键操作留痕，便于追溯", "");
+    document.getElementById("content").innerHTML = `
+      <div class="card">
+        <div class="card-head"><h3>最近 120 条</h3><div class="spacer"></div><span class="hint">按时间倒序</span></div>
+        <div class="table-wrap"><table class="tbl">
+          <thead><tr><th>时间</th><th>操作人</th><th>动作</th><th>说明</th><th>IP</th></tr></thead>
+          <tbody>${rows.length ? rows.map((r) => `
+            <tr><td class="td-muted" style="white-space:nowrap">${esc(fmt.time(r.created_at))}</td>
+              <td>${esc(r.actor_name || "—")}</td>
+              <td><span class="chip">${esc(label[r.action] || r.action)}</span></td>
+              <td style="font-size:12.5px">${esc(r.detail || "—")}</td>
+              <td class="mono td-muted">${esc(r.ip || "—")}</td></tr>`).join("") : `<tr><td colspan="5">${D.empty("🗂️", "还没有操作记录")}</td></tr>`}</tbody>
+        </table></div>
+      </div>`;
+  };
+})();

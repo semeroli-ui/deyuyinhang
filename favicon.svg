@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="德育银行">
+  <defs>
+    <radialGradient id="c" cx="34%" cy="28%" r="78%">
+      <stop offset="0" stop-color="#f8dfa2"/>
+      <stop offset="55%" stop-color="#d9a13c"/>
+      <stop offset="100%" stop-color="#a7700f"/>
+    </radialGradient>
+  </defs>
+  <circle cx="32" cy="32" r="32" fill="#0d4a41"/>
+  <circle cx="32" cy="32" r="23" fill="url(#c)"/>
+  <circle cx="32" cy="32" r="18" fill="none" stroke="#7a5412" stroke-opacity=".45" stroke-width="1"/>
+  <g stroke="#4a3208" stroke-width="2.4" stroke-linecap="round" fill="none">
+    <path d="M24.5 19.5 L32 29 L39.5 19.5"/>
+    <path d="M32 29 V43"/>
+    <path d="M25.5 32.5 H38.5"/>
+    <path d="M25.5 37.5 H38.5"/>
+  </g>
+</svg>

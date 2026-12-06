@@ -1,0 +1,18 @@
+name = "deyuyinhang"
+compatibility_date = "2026-12-01"
+pages_build_output_dir = "."
+
+# ====== D1 数据库 ======
+# 在 Cloudflare 控制台创建 D1 数据库后，把 database_id 换成你自己的
+# 本地开发：npx wrangler d1 execute deyuyinhang --local --file=schema.sql
+[[d1_databases]]
+binding = "DB"
+database_name = "deyuyinhang"
+database_id = "00000000-0000-0000-0000-000000000000"
+
+[vars]
+# 应急指定管理员用户名（可选，留空即可；数据库 role 字段是主要方式）
+ADMIN_USERNAME = ""
+
+# 敏感值请用 secret 命令设置，不要写在这里：
+#   npx wrangler pages secret put ADMIN_USERNAME

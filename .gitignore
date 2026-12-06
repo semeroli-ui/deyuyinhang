@@ -1,0 +1,17 @@
+# 依赖与本地调试产物
+node_modules/
+.wrangler/
+.dev.vars
+.env
+.env.*
+
+# 系统与编辑器
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# 临时文件
+*.log
+*.tmp
+.tmp-*
