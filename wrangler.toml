@@ -3,15 +3,14 @@ compatibility_date = "2026-12-01"
 pages_build_output_dir = "."
 
 # ====== D1 数据库 ======
-# database_id 必须是本 Cloudflare 账号下真实存在的库，否则部署后所有接口返回 500。
-# 查看账号下的库：npx wrangler d1 list
-# 建库：npx wrangler d1 create deyuyinhang （会打印 database_id，粘到下面）
+# database_id 必须是「Pages 项目所在账号」下的真实库，否则部署后所有接口返回 500。
+# 核对方式（用该账号登录后执行）：npx wrangler d1 list
 # 初始化表结构（线上）：npx wrangler d1 execute deyuyinhang --remote --file=schema.sql
 # 本地开发：npx wrangler d1 execute deyuyinhang --local --file=schema.sql
 [[d1_databases]]
 binding = "DB"
 database_name = "deyuyinhang"
-database_id = "bd2465e4-0f70-49d4-ab04-45fc39cd047c"
+database_id = "3dc8f7d6-aff7-44c1-aa0f-48c62498adae"
 
 [vars]
 # 应急指定管理员用户名（可选，留空即可；数据库 role 字段是主要方式）
