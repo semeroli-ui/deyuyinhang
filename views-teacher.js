@@ -179,7 +179,7 @@
                 为 <b id="submit-count">${D.state.awardSel.size}</b> 名学生${D.state.awardKind === "add" ? "加" : "扣"} <b id="submit-points">${activeRule ? activeRule.points : 2}</b> 分
               </button>
               <div style="font-size:11px;color:var(--muted);margin-top:8px;text-align:center">
-                ${D.state.awardKind === "add" ? "余额不足时扣分只扣到 0 为止" : "扣分不会让余额变成负数"}
+                ${D.state.awardKind === "add" ? "提交后立即到账，学生端刷新即可看到" : "扣分不会让余额变成负数，最多扣到 0"}
               </div>
             </div>
           </div>
