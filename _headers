@@ -7,3 +7,16 @@
 
 /api/*
   Cache-Control: no-store
+
+# 静态资源每次回源校验（命中 304 依然很快），避免修复上线后浏览器仍在跑旧 JS
+/*.js
+  Cache-Control: no-cache
+
+/*.css
+  Cache-Control: no-cache
+
+/index.html
+  Cache-Control: no-cache
+
+/app.html
+  Cache-Control: no-cache
