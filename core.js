@@ -306,15 +306,28 @@
     return n ? `<span class="nav-badge">${n > 99 ? "99+" : n}</span>` : "";
   }
 
+  /* 侧栏班级下拉的选项：建班/改班后需要单独同步，避免整壳重绘 */
+  DYH.classOptions = function () {
+    const S = DYH.state;
+    return S.classes.length
+      ? S.classes.map((c) => `<option value="${c.id}" ${String(c.id) === String(S.classId) ? "selected" : ""}>${esc(c.name)}</option>`).join("")
+      : `<option value="">暂无班级</option>`;
+  };
+
+  DYH.syncClassBox = function () {
+    const sel = document.querySelector('.class-box select[data-act="switch-class"]');
+    if (!sel) return;
+    const html = DYH.classOptions();
+    if (sel.innerHTML !== html) sel.innerHTML = html;
+  };
+
   DYH.renderShell = function () {
     const S = DYH.state;
     const role = S.role;
     const profile = S.me && S.me.profile ? S.me.profile : {};
     const displayName = role === "student" ? profile.name : (profile.name || profile.username || "老师");
     const sub = role === "student" ? (S.me.class_name || "学生") : role === "admin" ? "学校管理员" : "班主任";
-    const classOptions = S.classes.length
-      ? S.classes.map((c) => `<option value="${c.id}" ${String(c.id) === String(S.classId) ? "selected" : ""}>${esc(c.name)}</option>`).join("")
-      : `<option value="">暂无班级</option>`;
+    const classOptions = DYH.classOptions();
     const groupHtml = DYH.nav(role).map((g) => `
       <div class="nav-group">${g.group}</div>
       ${g.items.map((it) => `<button class="nav-item" data-act="nav" data-view="${it.id}">
@@ -441,6 +454,7 @@
     const S = DYH.state;
     S.view = view;
     DYH.markNav(view);
+    DYH.syncClassBox();
     const fn = DYH.resolveView(view);
     const content = document.getElementById("content");
     if (content) content.setAttribute("aria-busy", "true");
