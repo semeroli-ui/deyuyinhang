@@ -2,16 +2,15 @@
 
 技术栈：Cloudflare Pages（静态前端 + Pages Functions API）+ D1 数据库。
 仓库：<https://github.com/semeroli-ui/deyuyinhang>
-线上：<https://deyuyinhang.pages.dev>
+线上：<https://dyyh.us.ci>（自定义域名）
+默认域名：<https://deyuyinhang.pages.dev>（与自定义域名同一套系统，可继续使用）
 
 > 当前线上实例已经建好：Pages 项目 `deyuyinhang`、D1 数据库 `deyuyinhang`
 > （ID `bd2465e4-0f70-49d4-ab04-45fc39cd047c`，已写入 `wrangler.toml`），
 > 表结构与 15 条内置规则已初始化，数据库为空 —— 打开站点注册的第一个账号即学校管理员。
 >
-> 本项目是用 `wrangler pages deploy` 直接上传部署的（Direct Upload），
-> 所以 **push 到 GitHub 不会自动发布**。两种做法二选一：
-> - 需要自动部署：在 Pages 项目 → Settings → Build → 连接 Git 仓库（新项目更简单）；
-> - 继续手动发布：改完代码在本地跑 `npx wrangler pages deploy . --project-name deyuyinhang --branch main`。
+> 当前 Pages 项目已连接 GitHub 仓库：**push 到 `main` 即自动构建发布**（构建日志在 Cloudflare 面板 Deployments 里看）。
+> 如果想绕过构建直接上传，也可以在本地跑 `npx wrangler pages deploy . --project-name deyuyinhang --branch main`。
 
 ## 页面结构
 
