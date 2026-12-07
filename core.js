@@ -335,7 +335,9 @@
           <nav class="nav" id="nav">${groupHtml}</nav>
           <div class="side-foot">
             <div class="avatar">${esc((displayName || "?").slice(0, 1))}</div>
-            <div class="who"><b>${esc(displayName)}</b><span>${esc(sub)}</span></div>
+            <button class="who" data-act="account" title="账号设置" style="text-align:left;background:none;padding:0;border:none;cursor:pointer;color:inherit">
+              <b>${esc(displayName)}</b><span>${esc(sub)}</span></button>
+            <button class="icon-btn" data-act="account" title="账号设置" aria-label="账号设置">${DYH.icon("key")}</button>
             <button class="icon-btn" data-act="logout" title="退出登录" aria-label="退出登录">${DYH.icon("logout")}</button>
           </div>
         </aside>
@@ -466,6 +468,57 @@
   DYH.actions["reload-page"] = () => location.reload();
   DYH.actions.nav = (el) => DYH.go(el.dataset.view);
   DYH.actions.logout = () => DYH.logout(false);
+
+  /* 账号设置：教师 / 管理员改密码（学生有独立页面） */
+  DYH.actions.account = () => {
+    const S = DYH.state;
+    if (!S.me) return;
+    const p = S.me.profile || {};
+    const isStudent = S.role === "student";
+    if (isStudent) { DYH.go("me"); return; }
+    DYH.modal({
+      title: "账号设置",
+      body: `<div class="row" style="gap:12px;margin-bottom:16px">
+          <div class="avatar" style="width:44px;height:44px;font-size:17px;background:var(--brand-soft);color:var(--brand);border:none">${esc((p.name || p.username || "?").slice(0, 1))}</div>
+          <div><div style="font-size:15px;font-weight:700">${esc(p.name || "")}</div>
+            <div style="font-size:12px;color:var(--muted)">用户名 ${esc(p.username || "")} · ${S.role === "admin" ? "学校管理员" : "教师"}</div></div>
+        </div>
+        <form data-form="my-pwd">
+          <label class="field"><span>当前密码</span>
+            <input class="input" type="password" name="old_password" autocomplete="current-password" required></label>
+          <div class="row" style="gap:10px">
+            <label class="field" style="flex:1"><span>新密码</span>
+              <input class="input" type="password" name="new_password" autocomplete="new-password" placeholder="至少 6 位" required></label>
+            <label class="field" style="flex:1"><span>确认新密码</span>
+              <input class="input" type="password" name="confirm" autocomplete="new-password" required></label>
+          </div>
+          <div class="notice" style="margin:8px 0 12px">${DYH.icon("info")}
+            <div>修改后其它设备上的登录会立即失效，需要用新密码重新登录。</div></div>
+          <div class="row" style="justify-content:space-between">
+            <button type="button" class="btn btn-danger" data-act="logout">退出登录</button>
+            <button class="btn btn-primary" data-submit>保存新密码</button>
+          </div>
+        </form>`,
+      footer: null,
+    });
+  };
+
+  DYH.forms["my-pwd"] = async (f) => {
+    const oldPwd = f.old_password.value;
+    const newPwd = f.new_password.value;
+    if (newPwd !== f.confirm.value) return DYH.toast("两次输入的新密码不一致", "err");
+    if (newPwd.length < 6) return DYH.toast("新密码至少 6 位", "err");
+    const btn = f.querySelector("[data-submit]");
+    DYH.busy(btn, true);
+    try {
+      await DYH.api("me/password", { method: "POST", body: { old_password: oldPwd, new_password: newPwd } });
+      DYH.closeModal();
+      DYH.toast("密码已修改，下次请用新密码登录", "ok");
+    } catch (e) {
+      DYH.toast(e.message, "err");
+      DYH.busy(btn, false);
+    }
+  };
   DYH.actions["toggle-nav"] = () => {
     const sb = document.getElementById("sidebar");
     if (!sb) return;
