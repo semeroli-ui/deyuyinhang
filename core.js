@@ -416,7 +416,7 @@
         <p style="font-size:13px;color:var(--muted);line-height:1.9;margin-bottom:18px">
           每个班级有独立的口令、名单、规则库和德育商城。<br>建好之后把「班级口令」发给学生，他们就能登录查看自己的存折。
         </p>
-        <button class="btn btn-primary" data-act="new-class">创建我的第一个班级</button>
+        <button class="btn btn-primary" data-act="class-new">创建我的第一个班级</button>
       </div>`;
     return true;
   };

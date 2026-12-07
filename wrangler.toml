@@ -10,7 +10,7 @@ pages_build_output_dir = "."
 [[d1_databases]]
 binding = "DB"
 database_name = "deyuyinhang"
-database_id = "bd2465e4-0f70-49d4-ab04-45fc39cd047c"
+database_id = "3dc8f7d6-aff7-44c1-aa0f-48c62498adae"
 
 [vars]
 # 应急指定管理员用户名（可选，留空即可；数据库 role 字段是主要方式）
