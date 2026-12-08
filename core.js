@@ -16,6 +16,9 @@
       .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   DYH.esc = esc;
+  // 每次「提交动作」生成一次幂等键，失败重试时复用同一个，成功后再清空
+  DYH.uid = () => (crypto.randomUUID ? crypto.randomUUID()
+    : "r" + Date.now().toString(36) + Math.random().toString(36).slice(2, 12));
 
   DYH.fmt = {
     num: (n) => Number(n || 0).toLocaleString("zh-CN"),

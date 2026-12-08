@@ -14,6 +14,11 @@
 
   function route() {
     let view = currentRoute();
+    // 仍在使用初始密码的学生，锁在「我的」页直到改密完成
+    if (S.mustChange) {
+      view = "me";
+      if (location.hash !== "#/me") location.hash = "#/me";
+    }
     if (S.role === "student" && STUDENT_VIEWS.indexOf(view) === -1) view = "home";
     if (!D.resolveView(view)) view = "home";
     // 学生选课时无需班级，其余页面若没有班级，视图内部会给出引导
@@ -44,6 +49,7 @@
 
     S.me = me;
     S.role = me.role;
+    S.mustChange = me.role === "student" && !!me.must_change;
 
     if (me.role !== "student") {
       try {
@@ -57,6 +63,7 @@
 
     D.renderShell();
     S.booted = true;
+    if (S.mustChange) D.toast("首次登录，请先修改初始密码后再使用其它功能");
     route();
     D.refreshBadges();
 

@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS users (
 
 /* ---------- 2. 登录会话 ---------- */
 CREATE TABLE IF NOT EXISTS sessions (
-  token       TEXT PRIMARY KEY,
+  token       TEXT PRIMARY KEY,       /* 存 SHA-256(token)，不存明文 */
   user_id     INTEGER NOT NULL,
   role        TEXT NOT NULL,          /* teacher | student */
   student_id  INTEGER,
@@ -50,6 +50,7 @@ CREATE TABLE IF NOT EXISTS students (
   balance     INTEGER NOT NULL DEFAULT 0,
   total_in    INTEGER NOT NULL DEFAULT 0,
   total_out   INTEGER NOT NULL DEFAULT 0,
+  must_change INTEGER NOT NULL DEFAULT 0,  /* 1 = 使用初始密码，必须先改密 */
   created_at  INTEGER NOT NULL DEFAULT (unixepoch()),
   UNIQUE (class_id, student_no)
 );
@@ -144,6 +145,12 @@ CREATE TABLE IF NOT EXISTS login_attempts (
   locked_until INTEGER NOT NULL DEFAULT 0,
   window_start INTEGER NOT NULL DEFAULT 0,
   updated_at   INTEGER NOT NULL DEFAULT (unixepoch())
+);
+
+/* ---------- 幂等键：防止双击/重试重复加分或重复提交兑换 ---------- */
+CREATE TABLE IF NOT EXISTS idempotency (
+  key         TEXT PRIMARY KEY,
+  created_at  INTEGER NOT NULL DEFAULT (unixepoch())
 );
 
 /* ============================================================

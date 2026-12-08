@@ -6,7 +6,8 @@
 // =============================================================
 
 const SESSION_DAYS = 7;
-const MAX_LOGIN_FAILURES = 8;
+const MAX_LOGIN_FAILURES = 8;        // 单 IP + 账号维度
+const MAX_ACCOUNT_FAILURES = 20;     // 账号全局维度，阈值放宽以免被恶意锁死
 const LOGIN_LOCK_SECONDS = 900;
 const MAX_PAGE_SIZE = 200;
 
@@ -49,6 +50,11 @@ function randomB64(len) {
   crypto.getRandomValues(a);
   return btoa(String.fromCharCode(...a));
 }
+// 会话 token 只以 SHA-256 摘要入库；数据库泄露也无法直接拿去冒用
+async function tokenHash(token) {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+  return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, "0")).join("");
+}
 function safeEqual(a, b) {
   if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
   let diff = 0;
@@ -61,9 +67,9 @@ async function readJson(request) {
   try { return await request.json(); } catch { return {}; }
 }
 function clientIP(request) {
-  return request.headers.get("CF-Connecting-IP")
-    || (request.headers.get("X-Forwarded-For") || "").split(",")[0].trim()
-    || "unknown";
+  // 只信任 Cloudflare 注入的 CF-Connecting-IP；X-Forwarded-For 可由客户端伪造，
+  // 用作限流依据会让攻击者随意换 key 绕过锁定。
+  return request.headers.get("CF-Connecting-IP") || "unknown";
 }
 function text(value, max, label) {
   const s = typeof value === "string" ? value.trim() : "";
@@ -106,13 +112,14 @@ function csvCell(v) {
 async function attemptRow(env, key) {
   return env.DB.prepare("SELECT failures, locked_until, window_start FROM login_attempts WHERE key = ?").bind(key).first();
 }
-async function saveAttempt(env, key, failures, lockedUntil, now) {
+async function saveAttempt(env, key, failures, lockedUntil, windowStart) {
+  const now = Math.floor(Date.now() / 1000);
   await env.DB.prepare(
     `INSERT INTO login_attempts (key, failures, locked_until, window_start, updated_at)
      VALUES (?, ?, ?, ?, ?)
      ON CONFLICT(key) DO UPDATE SET failures = excluded.failures,
        locked_until = excluded.locked_until, window_start = excluded.window_start, updated_at = excluded.updated_at`
-  ).bind(key, failures, lockedUntil, now, now).run();
+  ).bind(key, failures, lockedUntil, windowStart, now).run();
 }
 async function lockRemaining(env, key) {
   const row = await attemptRow(env, key);
@@ -120,17 +127,19 @@ async function lockRemaining(env, key) {
   const now = Math.floor(Date.now() / 1000);
   return row.locked_until > now ? row.locked_until - now : 0;
 }
-async function recordFailure(env, key) {
+async function recordFailure(env, key, maxFailures = MAX_LOGIN_FAILURES) {
   const now = Math.floor(Date.now() / 1000);
   const row = await attemptRow(env, key);
   const inWindow = row && row.window_start > now - LOGIN_LOCK_SECONDS;
   const failures = inWindow ? row.failures + 1 : 1;
-  const lockedUntil = failures >= MAX_LOGIN_FAILURES ? now + LOGIN_LOCK_SECONDS : 0;
-  await saveAttempt(env, key, failures, lockedUntil, now);
+  // 窗口起点只在窗口过期时重置，否则低频尝试会被无限累积后误封
+  const windowStart = inWindow ? row.window_start : now;
+  const lockedUntil = failures >= maxFailures ? now + LOGIN_LOCK_SECONDS : 0;
+  await saveAttempt(env, key, failures, lockedUntil, windowStart);
   return lockedUntil ? LOGIN_LOCK_SECONDS : 0;
 }
-async function clearFailures(env, key) {
-  await env.DB.prepare("DELETE FROM login_attempts WHERE key = ?").bind(key).run();
+async function clearFailures(env, keys) {
+  for (const key of keys) await env.DB.prepare("DELETE FROM login_attempts WHERE key = ?").bind(key).run();
 }
 async function registerLimit(env, ip) {
   const now = Math.floor(Date.now() / 1000);
@@ -138,8 +147,28 @@ async function registerLimit(env, ip) {
   const row = await attemptRow(env, key);
   const inWindow = row && row.window_start > now - 3600;
   if (inWindow && row.failures >= 10) return 3600 - (now - row.window_start);
-  await saveAttempt(env, key, inWindow ? row.failures + 1 : 1, 0, now);
+  await saveAttempt(env, key, inWindow ? row.failures + 1 : 1, 0, inWindow ? row.window_start : now);
   return 0;
+}
+async function cleanupSessions(env) {
+  await env.DB.prepare("DELETE FROM sessions WHERE expires_at <= unixepoch()").run();
+  await env.DB.prepare("DELETE FROM login_attempts WHERE updated_at < unixepoch() - 86400").run();
+  try { await env.DB.prepare("DELETE FROM idempotency WHERE created_at < unixepoch() - 86400").run(); } catch { /* 表尚未建立 */ }
+}
+
+/* 自动迁移：线上库可能早于本次安全更新创建，首次请求时补齐新列/新表。
+   每条语句独立 try，已存在时静默跳过，不影响正常请求。 */
+let schemaChecked = false;
+async function ensureSchema(env) {
+  if (schemaChecked) return;
+  const ddl = [
+    "ALTER TABLE students ADD COLUMN must_change INTEGER NOT NULL DEFAULT 0",
+    "CREATE TABLE IF NOT EXISTS idempotency (key TEXT PRIMARY KEY, created_at INTEGER NOT NULL DEFAULT (unixepoch()))",
+  ];
+  for (const sql of ddl) {
+    try { await env.DB.prepare(sql).run(); } catch { /* 列/表已存在 */ }
+  }
+  schemaChecked = true;
 }
 
 /* ---------------- 鉴权 ---------------- */
@@ -150,18 +179,34 @@ function bearer(request) {
 async function auth(env, request) {
   const token = bearer(request);
   if (!token) return null;
-  const row = await env.DB.prepare(
+  const hash = await tokenHash(token);
+  // 新会话存摘要；兼容升级前写入的明文 token，避免更新后把在线用户全部踢下线
+  let row = await env.DB.prepare(
     "SELECT role, user_id, student_id FROM sessions WHERE token = ? AND expires_at > unixepoch()"
-  ).bind(token).first();
+  ).bind(hash).first();
+  let legacy = false;
+  if (!row) {
+    row = await env.DB.prepare(
+      "SELECT role, user_id, student_id FROM sessions WHERE token = ? AND expires_at > unixepoch()"
+    ).bind(token).first();
+    legacy = !!row;
+  }
   if (!row) return null;
+  if (legacy) {
+    try { await env.DB.prepare("UPDATE sessions SET token = ? WHERE token = ?").bind(hash, token).run(); } catch { /* 并发升级，忽略 */ }
+  }
   if (row.role === "student") {
-    const st = await env.DB.prepare("SELECT id, name, class_id FROM students WHERE id = ?").bind(row.student_id).first();
+    const st = await env.DB.prepare("SELECT id, name, class_id, must_change FROM students WHERE id = ?").bind(row.student_id).first();
     if (!st) return null;
-    return { role: "student", id: st.id, studentId: st.id, classId: st.class_id, name: st.name, token };
+    return { role: "student", id: st.id, studentId: st.id, classId: st.class_id, name: st.name,
+      mustChange: !!st.must_change, token };
   }
   const u = await env.DB.prepare("SELECT id, name, username, role FROM users WHERE id = ?").bind(row.user_id).first();
   if (!u) return null;
-  return { role: u.role === "admin" ? "admin" : "teacher", id: u.id, name: u.name, username: u.username, token };
+  // ADMIN_USERNAME 是应急指定管理员；与登录返回值保持一致，避免出现「界面显示管理员却处处 403」
+  const isAdmin = u.role === "admin"
+    || (env.ADMIN_USERNAME && String(u.username).toLowerCase() === String(env.ADMIN_USERNAME).trim().toLowerCase());
+  return { role: isAdmin ? "admin" : "teacher", id: u.id, name: u.name, username: u.username, token };
 }
 function requireTeacher(sess) {
   if (!sess || sess.role === "student") forbidden("仅教师可使用此功能");
@@ -170,6 +215,11 @@ function requireTeacher(sess) {
 function requireAdmin(sess) {
   if (!sess || sess.role !== "admin") forbidden("需要学校管理员权限");
   return sess;
+}
+function requirePasswordChanged(sess) {
+  if (sess && sess.role === "student" && sess.mustChange) {
+    throw new ApiError("PASSWORD_CHANGE_REQUIRED", "请先修改初始密码，再使用此功能", 403);
+  }
 }
 
 /* ---------------- 班级权限 ---------------- */
@@ -203,7 +253,10 @@ async function audit(env, sess, action, target, detail, ip) {
     await env.DB.prepare(
       "INSERT INTO audit_logs (actor_id, actor_name, action, target, detail, ip) VALUES (?, ?, ?, ?, ?, ?)"
     ).bind(sess ? sess.id : null, sess ? sess.name : "匿名", action, target || "", detail || "", ip || "").run();
-  } catch { /* 审计失败不影响主流程 */ }
+  } catch (e) {
+    // 审计失败不影响主流程，但必须留痕，否则安全事件会静默丢失
+    console.error("audit failed", action, e && e.message);
+  }
 }
 
 /* ---------------- 业务小工具 ---------------- */
@@ -233,7 +286,8 @@ async function getStudent(env, id) {
 function studentOut(row) {
   return {
     id: row.id, class_id: row.class_id, student_no: row.student_no, name: row.name,
-    balance: row.balance, total_in: row.total_in, total_out: row.total_out, created_at: row.created_at,
+    balance: row.balance, total_in: row.total_in, total_out: row.total_out,
+    must_change: row.must_change ? 1 : 0, created_at: row.created_at,
   };
 }
 
@@ -252,6 +306,7 @@ export async function onRequest(context) {
   // 预检
   if (method === "OPTIONS") return new Response(null, { status: 204 });
   if (!env.DB) return fail("NO_DB", "服务端未配置 D1 数据库绑定", 500);
+  try { await ensureSchema(env); } catch (e) { console.error("ensureSchema failed", e && e.message); }
 
   try {
     /* ============ 认证相关（无需登录） ============ */
@@ -281,9 +336,10 @@ export async function onRequest(context) {
 
       const uid = res.meta.last_row_id;
       const token = randomB64(32);
+      const th = await tokenHash(token);
       await env.DB.prepare(
         "INSERT INTO sessions (token, user_id, role, expires_at) VALUES (?, ?, 'teacher', unixepoch() + ?)"
-      ).bind(token, uid, SESSION_DAYS * 86400).run();
+      ).bind(th, uid, SESSION_DAYS * 86400).run();
       await audit(env, { id: uid, name }, "register", "user:" + uid, "注册账号，角色 " + role, ip);
       return ok({ token, user: { id: uid, username, name, role, school } }, role === "admin" ? "注册成功，你是首位注册用户，已自动获得学校管理员权限" : "注册成功");
     }
@@ -297,21 +353,28 @@ export async function onRequest(context) {
       if (role === "teacher") {
         const username = text(body.username, 30, "用户名");
         const key = keyBase + username.toLowerCase();
-        const wait = await lockRemaining(env, key);
-        if (wait) throw new ApiError("RATE_LIMIT", `尝试次数过多，请 ${Math.ceil(wait / 60)} 分钟后再试`, 429);
-        const u = await env.DB.prepare("SELECT * FROM users WHERE username = ?").bind(username).first();
-        if (!u) { await recordFailure(env, key); throw new ApiError("BAD_CREDENTIALS", "用户名或密码错误", 401); }
-        const hash = await hashPassword(password, u.salt);
-        if (!safeEqual(hash, u.pass_hash)) {
-          await recordFailure(env, key);
-          throw new ApiError("BAD_CREDENTIALS", "用户名或密码错误", 401);
+        // 账号全局维度：即使攻击者换 IP，同一账号连续失败也会锁定
+        const acctKey = "login:acct:teacher:" + username.toLowerCase();
+        for (const k of [key, acctKey]) {
+          const wait = await lockRemaining(env, k);
+          if (wait) throw new ApiError("RATE_LIMIT", `尝试次数过多，请 ${Math.ceil(wait / 60)} 分钟后再试`, 429);
         }
-        await clearFailures(env, key);
+        const deny = async () => {
+          await recordFailure(env, key);
+          await recordFailure(env, acctKey, MAX_ACCOUNT_FAILURES);
+          throw new ApiError("BAD_CREDENTIALS", "用户名或密码错误", 401);
+        };
+        const u = await env.DB.prepare("SELECT * FROM users WHERE username = ?").bind(username).first();
+        if (!u) await deny();
+        const hash = await hashPassword(password, u.salt);
+        if (!safeEqual(hash, u.pass_hash)) await deny();
+        await clearFailures(env, [key, acctKey]);
         const token = randomB64(32);
+        const th = await tokenHash(token);
         await env.DB.prepare(
           "INSERT INTO sessions (token, user_id, role, expires_at) VALUES (?, ?, 'teacher', unixepoch() + ?)"
-        ).bind(token, u.id, SESSION_DAYS * 86400).run();
-        await env.DB.prepare("DELETE FROM sessions WHERE expires_at <= unixepoch()").run();
+        ).bind(th, u.id, SESSION_DAYS * 86400).run();
+        await cleanupSessions(env);
         const isAdmin = u.role === "admin"
           || (env.ADMIN_USERNAME && String(u.username).toLowerCase() === String(env.ADMIN_USERNAME).trim().toLowerCase());
         return ok({
@@ -324,25 +387,33 @@ export async function onRequest(context) {
       const code = text(body.code, 12, "班级口令").toUpperCase();
       const no = text(body.no, 20, "学号");
       const key = keyBase + code + ":" + no;
-      const wait = await lockRemaining(env, key);
-      if (wait) throw new ApiError("RATE_LIMIT", `尝试次数过多，请 ${Math.ceil(wait / 60)} 分钟后再试`, 429);
-      const cls = await env.DB.prepare("SELECT id, name, school FROM classes WHERE code = ?").bind(code).first();
-      if (!cls) { await recordFailure(env, key); throw new ApiError("BAD_CREDENTIALS", "班级口令、学号或密码错误", 401); }
-      const st = await env.DB.prepare("SELECT * FROM students WHERE class_id = ? AND student_no = ?").bind(cls.id, no).first();
-      if (!st) { await recordFailure(env, key); throw new ApiError("BAD_CREDENTIALS", "班级口令、学号或密码错误", 401); }
-      const hash = await hashPassword(password, st.salt);
-      if (!safeEqual(hash, st.pass_hash)) {
-        await recordFailure(env, key);
-        throw new ApiError("BAD_CREDENTIALS", "班级口令、学号或密码错误", 401);
+      const acctKey = "login:acct:student:" + code + ":" + no;
+      for (const k of [key, acctKey]) {
+        const wait = await lockRemaining(env, k);
+        if (wait) throw new ApiError("RATE_LIMIT", `尝试次数过多，请 ${Math.ceil(wait / 60)} 分钟后再试`, 429);
       }
-      await clearFailures(env, key);
+      const deny = async () => {
+        await recordFailure(env, key);
+        await recordFailure(env, acctKey, MAX_ACCOUNT_FAILURES);
+        throw new ApiError("BAD_CREDENTIALS", "班级口令、学号或密码错误", 401);
+      };
+      const cls = await env.DB.prepare("SELECT id, name, school FROM classes WHERE code = ?").bind(code).first();
+      if (!cls) await deny();
+      const st = await env.DB.prepare("SELECT * FROM students WHERE class_id = ? AND student_no = ?").bind(cls.id, no).first();
+      if (!st) await deny();
+      const hash = await hashPassword(password, st.salt);
+      if (!safeEqual(hash, st.pass_hash)) await deny();
+      await clearFailures(env, [key, acctKey]);
       const token = randomB64(32);
+      const th = await tokenHash(token);
       await env.DB.prepare(
         "INSERT INTO sessions (token, user_id, role, student_id, expires_at) VALUES (?, ?, 'student', ?, unixepoch() + ?)"
-      ).bind(token, st.id, st.id, SESSION_DAYS * 86400).run();
+      ).bind(th, st.id, st.id, SESSION_DAYS * 86400).run();
+      await cleanupSessions(env);
       return ok({
         token,
-        user: { id: st.id, name: st.name, role: "student", student_no: st.student_no, class_id: cls.id, class_name: cls.name },
+        user: { id: st.id, name: st.name, role: "student", student_no: st.student_no,
+          class_id: cls.id, class_name: cls.name, must_change: st.must_change ? 1 : 0 },
       }, "登录成功");
     }
 
@@ -351,7 +422,8 @@ export async function onRequest(context) {
     if (!sess) return fail("UNAUTHORIZED", "未登录或登录已过期，请重新登录", 401);
 
     if (path === "auth/logout" && method === "POST") {
-      await env.DB.prepare("DELETE FROM sessions WHERE token = ?").bind(sess.token).run();
+      const th = await tokenHash(sess.token);
+      await env.DB.prepare("DELETE FROM sessions WHERE token IN (?, ?)").bind(th, sess.token).run();
       return ok({}, "已退出登录");
     }
 
@@ -364,7 +436,7 @@ export async function onRequest(context) {
         return ok({
           role: "student", profile: studentOut(st),
           class_name: st.class_name, class_code: st.class_code, school: "",
-          rank: rank ? rank.r : 1,
+          rank: rank ? rank.r : 1, must_change: st.must_change ? 1 : 0,
         });
       }
       const u = await env.DB.prepare("SELECT id, username, name, role, school, created_at FROM users WHERE id = ?").bind(sess.id).first();
@@ -385,12 +457,17 @@ export async function onRequest(context) {
       if (!safeEqual(hash, row.pass_hash)) bad("原密码不正确");
       const salt = randomB64(16);
       const newHash = await hashPassword(newPwd, salt);
-      await env.DB.prepare(`UPDATE ${table} SET pass_hash = ?, salt = ? WHERE id = ?`).bind(newHash, salt, sess.id).run();
-      // 其它设备上的会话立即失效
+      // 学生改掉初始密码后解除「必须先改密」限制
+      await env.DB.prepare(sess.role === "student"
+        ? `UPDATE ${table} SET pass_hash = ?, salt = ?, must_change = 0 WHERE id = ?`
+        : `UPDATE ${table} SET pass_hash = ?, salt = ? WHERE id = ?`
+      ).bind(newHash, salt, sess.id).run();
+      // 其它设备上的会话立即失效（会话表里存的是摘要，比较时也要用摘要）
+      const th = await tokenHash(sess.token);
       if (sess.role === "student") {
-        await env.DB.prepare("DELETE FROM sessions WHERE student_id = ? AND token != ?").bind(sess.id, sess.token).run();
+        await env.DB.prepare("DELETE FROM sessions WHERE student_id = ? AND token != ?").bind(sess.id, th).run();
       } else {
-        await env.DB.prepare("DELETE FROM sessions WHERE user_id = ? AND token != ?").bind(sess.id, sess.token).run();
+        await env.DB.prepare("DELETE FROM sessions WHERE user_id = ? AND token != ?").bind(sess.id, th).run();
       }
       await audit(env, sess, "password.change", table + ":" + sess.id, "", ip);
       return ok({}, "密码已修改");
@@ -515,7 +592,7 @@ export async function onRequest(context) {
         for (const p of parsed) {
           if (existSet.has(p.no)) { skipped++; continue; }
           stmts.push(env.DB.prepare(
-            "INSERT INTO students (class_id, student_no, name, pass_hash, salt) VALUES (?, ?, ?, ?, ?)"
+            "INSERT INTO students (class_id, student_no, name, pass_hash, salt, must_change) VALUES (?, ?, ?, ?, ?, 1)"
           ).bind(classId, p.no, p.name, defaultHash, salt));
           added++;
         }
@@ -565,6 +642,7 @@ export async function onRequest(context) {
         const st = await getStudent(env, sid);
         if (sess.role === "student") {
           if (sess.id !== sid) forbidden("只能修改自己的资料");
+          requirePasswordChanged(sess);
           const body = await readJson(request);
           const name = text(body.name, 20, "姓名");
           await env.DB.prepare("UPDATE students SET name = ? WHERE id = ?").bind(name, sid).run();
@@ -600,10 +678,10 @@ export async function onRequest(context) {
         if (pwd.length < 4) bad("密码至少 4 位");
         const salt = randomB64(16);
         const hash = await hashPassword(pwd, salt);
-        await env.DB.prepare("UPDATE students SET pass_hash = ?, salt = ? WHERE id = ?").bind(hash, salt, sid).run();
+        await env.DB.prepare("UPDATE students SET pass_hash = ?, salt = ?, must_change = 1 WHERE id = ?").bind(hash, salt, sid).run();
         await env.DB.prepare("DELETE FROM sessions WHERE student_id = ?").bind(sid).run();
         await audit(env, sess, "student.reset", "student:" + sid, st.name, ip);
-        return ok({ password: pwd }, "密码已重置");
+        return ok({}, "密码已重置，学生下次登录需先修改密码");
       }
     }
 
@@ -664,6 +742,8 @@ export async function onRequest(context) {
       const body = await readJson(request);
       const classId = int(body.class_id, 1, 1e9, "班级 ID");
       const cls = await assertClassOwner(env, sess, classId);
+      const requestId = typeof body.request_id === "string" ? body.request_id.trim() : "";
+      if (requestId && !/^[A-Za-z0-9._:-]{8,80}$/.test(requestId)) bad("请求标识格式不正确");
       const ids = Array.isArray(body.student_ids) ? body.student_ids.map((v) => Number(v)).filter((v) => Number.isInteger(v) && v > 0) : [];
       if (!ids.length) bad("请至少选择一名学生");
       if (ids.length > 200) bad("单次最多操作 200 名学生");
@@ -711,7 +791,19 @@ export async function onRequest(context) {
         affected++;
       }
       if (!stmts.length) bad("这些学生余额已为 0，无法继续扣分");
-      for (let i = 0; i < stmts.length; i += 40) await env.DB.batch(stmts.slice(i, i + 40));
+      // 所有校验通过后才占用幂等键；写入失败则释放，避免把一次失败请求永久挡住
+      if (requestId) {
+        const claimed = await env.DB.prepare("INSERT OR IGNORE INTO idempotency (key) VALUES (?)").bind("tx:" + requestId).run();
+        if (claimed && claimed.meta && claimed.meta.changes === 0) {
+          return ok({ affected: 0, duplicate: true, amount, kind }, "该笔提交已记录，未重复记账");
+        }
+      }
+      try {
+        for (let i = 0; i < stmts.length; i += 40) await env.DB.batch(stmts.slice(i, i + 40));
+      } catch (e) {
+        if (requestId) await env.DB.prepare("DELETE FROM idempotency WHERE key = ?").bind("tx:" + requestId).run();
+        throw e;
+      }
       await audit(env, sess, kind === "sub" ? "points.deduct" : "points.award", "class:" + cls.id,
         `${note} × ${affected} 人（每人 ${amount}）`, ip);
       return ok({ affected, amount, kind }, `已为 ${affected} 名学生${kind === "sub" ? "扣" : "加"} ${amount} 德育币`);
@@ -859,6 +951,7 @@ export async function onRequest(context) {
     /* ===================== 兑换 ===================== */
     if (path === "redemptions" && method === "POST") {
       if (sess.role !== "student") bad("请用学生账号兑换");
+      requirePasswordChanged(sess);
       const body = await readJson(request);
       const itemId = int(body.item_id, 1, 1e9, "商品 ID");
       const item = await env.DB.prepare("SELECT * FROM items WHERE id = ? AND enabled = 1").bind(itemId).first();
@@ -867,13 +960,24 @@ export async function onRequest(context) {
       if (item.stock !== -1 && item.stock <= 0) bad("该商品已兑完");
       const st = await getStudent(env, sess.id);
       if (st.balance < item.cost) bad(`德育币不足，还需 ${item.cost - st.balance} 枚`);
-      const pending = await env.DB.prepare(
-        "SELECT COUNT(*) AS n FROM redemptions WHERE student_id = ? AND status = 'pending'"
-      ).bind(sess.id).first();
-      if (pending.n >= 3) bad("你还有 3 个兑换申请待审批，请等待老师处理");
+      const requestId = typeof body.request_id === "string" ? body.request_id.trim() : "";
+      if (requestId) {
+        if (!/^[A-Za-z0-9._:-]{8,80}$/.test(requestId)) bad("请求标识格式不正确");
+        const claimed = await env.DB.prepare("INSERT OR IGNORE INTO idempotency (key) VALUES (?)").bind("redeem:" + requestId).run();
+        if (claimed && claimed.meta && claimed.meta.changes === 0) {
+          return ok({ duplicate: true }, "该申请已提交，请勿重复点击");
+        }
+      }
+      // 把「待审批 ≤ 3」放进同一条 SQL 的 WHERE，避免并发时一起越过检查
       const res = await env.DB.prepare(
-        "INSERT INTO redemptions (class_id, student_id, item_id, item_name, cost) VALUES (?, ?, ?, ?, ?)"
-      ).bind(sess.classId, sess.id, item.id, item.name, item.cost).run();
+        `INSERT INTO redemptions (class_id, student_id, item_id, item_name, cost)
+         SELECT ?, ?, ?, ?, ?
+         WHERE (SELECT COUNT(*) FROM redemptions WHERE student_id = ? AND status = 'pending') < 3`
+      ).bind(sess.classId, sess.id, item.id, item.name, item.cost, sess.id).run();
+      if (res && res.meta && res.meta.changes === 0) {
+        if (requestId) await env.DB.prepare("DELETE FROM idempotency WHERE key = ?").bind("redeem:" + requestId).run();
+        bad("你还有 3 个兑换申请待审批，请等待老师处理");
+      }
       return ok({ id: res.meta.last_row_id }, "兑换申请已提交，等待老师审批");
     }
 
@@ -925,6 +1029,11 @@ export async function onRequest(context) {
       if (item && item.stock !== -1 && item.stock <= 0) bad("商品已兑完，请先补充库存或驳回");
       const after = st.balance - row.cost;
       const { ym, ymd } = bjParts();
+      // 先用条件 UPDATE 原子「占位」：并发的第二个请求 changes=0，不会重复扣币/扣库存
+      const claim = await env.DB.prepare(
+        "UPDATE redemptions SET status = 'approved', note = ?, reviewer_id = ?, reviewer_name = ?, reviewed_at = unixepoch() WHERE id = ? AND status = 'pending'"
+      ).bind(note, sess.id, sess.name, rid).run();
+      if (claim && claim.meta && claim.meta.changes === 0) bad("该申请已处理");
       const stmts = [
         env.DB.prepare("UPDATE students SET balance = ?, total_out = total_out + ? WHERE id = ?")
           .bind(after, row.cost, st.id),
@@ -932,14 +1041,19 @@ export async function onRequest(context) {
           `INSERT INTO transactions (class_id, student_id, operator_id, operator_name, rule_id, rule_name, amount, kind, category, reason, balance_after, ym, ymd)
            VALUES (?, ?, ?, ?, NULL, ?, ?, 'out', '兑换', ?, ?, ?, ?)`
         ).bind(row.class_id, st.id, sess.id, sess.name, row.item_name, row.cost, `兑换「${row.item_name}」`, after, ym, ymd),
-        env.DB.prepare(
-          "UPDATE redemptions SET status = 'approved', note = ?, reviewer_id = ?, reviewer_name = ?, reviewed_at = unixepoch() WHERE id = ?"
-        ).bind(note, sess.id, sess.name, rid),
       ];
       if (item && item.stock !== -1) {
         stmts.push(env.DB.prepare("UPDATE items SET stock = MAX(0, stock - 1) WHERE id = ?").bind(item.id));
       }
-      await env.DB.batch(stmts);
+      try {
+        await env.DB.batch(stmts);
+      } catch (e) {
+        // 扣币失败要把申请退回待审批，避免出现「已通过但没扣币」
+        await env.DB.prepare(
+          "UPDATE redemptions SET status = 'pending', note = '', reviewer_id = NULL, reviewer_name = NULL, reviewed_at = NULL WHERE id = ?"
+        ).bind(rid).run();
+        throw e;
+      }
       await audit(env, sess, "redeem.approve", "redemption:" + rid, `${st.name} 兑换 ${row.item_name} -${row.cost}`, ip);
       return ok({ balance: after }, "已通过兑换申请");
     }

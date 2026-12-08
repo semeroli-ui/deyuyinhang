@@ -200,9 +200,16 @@
     const id = el.dataset.id;
     const ok = await D.confirm("确认兑换", "点击确认后会提交给老师审批，审批通过才扣除德育币。若不想兑换可以随时等老师驳回。", "提交申请");
     if (!ok) return;
+    // 同一件商品的重复点击/失败重试沿用同一个幂等键，换商品才生成新的
+    if (!D.state.redeemRequestId || D.state.redeemItemId !== id) {
+      D.state.redeemRequestId = D.uid();
+      D.state.redeemItemId = id;
+    }
     D.busy(el, true);
     try {
-      await api("redemptions", { method: "POST", body: { item_id: Number(id) } });
+      await api("redemptions", { method: "POST", body: { item_id: Number(id), request_id: D.state.redeemRequestId } });
+      D.state.redeemRequestId = null;
+      D.state.redeemItemId = null;
       D.toast("申请已提交，等待老师审批", "ok");
       D.renderPage("store");
     } catch (e) { D.toast(e.message, "err"); D.busy(el, false); }
@@ -252,6 +259,8 @@
     const st = await api(`students/${S.me.profile.id}`);
     D.setTop("我的", "账号资料与安全设置", "");
     document.getElementById("content").innerHTML = `
+      ${S.mustChange ? `<div class="notice" style="margin-bottom:14px;border-left:3px solid var(--gold);background:#fdf4e3">
+        ${icon("info")}<div><b>请先修改初始密码</b><br>为了账户安全，改好密码后才能兑换奖品、修改资料。初始密码统一是 <b>123456</b>。</div></div>` : ""}
       <div class="grid grid-2" style="align-items:start">
         <div class="card card-pad">
           <div class="row" style="gap:14px;margin-bottom:16px">
@@ -291,8 +300,11 @@
     D.busy(btn, true);
     try {
       await api("me/password", { method: "POST", body: { old_password: oldPwd, new_password: newPwd } });
-      D.toast("密码已修改", "ok");
+      const wasLocked = D.state.mustChange;
+      D.state.mustChange = false;
+      D.toast(wasLocked ? "密码已修改，现在可以正常使用啦" : "密码已修改", "ok");
       f.reset();
+      if (wasLocked) D.go("home");
     } catch (e) { D.toast(e.message, "err"); }
     finally { D.busy(btn, false); }
   };

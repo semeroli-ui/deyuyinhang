@@ -186,6 +186,10 @@
         </div>
       </div>`;
 
+    // 表单内容一变就换新的幂等键，避免「改了分值重试」被误判成重复提交
+    const content = document.getElementById("content");
+    if (content) content.oninput = () => { D.state.awardRequestId = null; };
+
     // 搜索过滤
     const search = document.getElementById("award-search");
     if (search) search.addEventListener("input", () => {
@@ -204,6 +208,7 @@
   };
 
   D.actions["award-pick"] = (el) => {
+    D.state.awardRequestId = null;
     const id = Number(el.dataset.id);
     if (D.state.awardSel.has(id)) { D.state.awardSel.delete(id); el.classList.remove("on"); }
     else { D.state.awardSel.add(id); el.classList.add("on"); }
@@ -211,6 +216,7 @@
     document.getElementById("submit-count").textContent = D.state.awardSel.size;
   };
   D.actions["award-all"] = () => {
+    D.state.awardRequestId = null;
     document.querySelectorAll("#picker .pick").forEach((el) => {
       if (el.style.display === "none") return;
       D.state.awardSel.add(Number(el.dataset.id));
@@ -220,17 +226,20 @@
     document.getElementById("submit-count").textContent = D.state.awardSel.size;
   };
   D.actions["award-none"] = () => {
+    D.state.awardRequestId = null;
     D.state.awardSel.clear();
     document.querySelectorAll("#picker .pick").forEach((el) => el.classList.remove("on"));
     document.getElementById("sel-count").textContent = "已选 0 人";
     document.getElementById("submit-count").textContent = "0";
   };
   D.actions["award-kind"] = (el) => {
+    D.state.awardRequestId = null;
     D.state.awardKind = el.dataset.kind;
     D.state.awardRuleId = null;
     D.renderPage("award");
   };
   D.actions["award-rule"] = (el) => {
+    D.state.awardRequestId = null;
     D.state.awardRuleId = Number(el.dataset.id);
     document.querySelectorAll("#rule-list .rule-btn").forEach((b) => b.classList.toggle("on", b === el));
     const p = document.getElementById("award-points");
@@ -248,6 +257,7 @@
       if (!ok) return;
     }
     D.busy(el, true);
+    if (!D.state.awardRequestId) D.state.awardRequestId = D.uid();
     try {
       const r = await api("transactions", {
         method: "POST",
@@ -258,9 +268,11 @@
           amount: points,
           kind,
           reason,
+          request_id: D.state.awardRequestId,
         },
       });
-      D.toast(r.affected !== undefined ? `已为 ${r.affected} 名学生记录` : "已记录", "ok");
+      D.state.awardRequestId = null;
+      D.toast(r.duplicate ? "该笔提交已记录，未重复记账" : (r.affected !== undefined ? `已为 ${r.affected} 名学生记录` : "已记录"), "ok");
       D.state.awardSel.clear();
       D.renderPage("award");
       D.refreshBadges();
