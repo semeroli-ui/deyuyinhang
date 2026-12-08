@@ -95,8 +95,11 @@ function validMonth(v) {
   return s;
 }
 function csvCell(v) {
-  const s = v === null || v === undefined ? "" : String(v);
-  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  let s = v === null || v === undefined ? "" : String(v);
+  // CSV 公式注入防护：以 = + - @ / 制表 / 回车开头的文本，Excel 会当公式执行。
+  // 合法数字（含正负金额）不处理，避免把 "-5" 变成文本。
+  if (/^[=+\-@\t\r\/]/.test(s) && !/^[+-]?\d+(\.\d+)?$/.test(s.trim())) s = "'" + s;
+  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
 /* ---------------- 登录限流 ---------------- */
@@ -186,6 +189,9 @@ async function classAccess(env, sess, classId) {
   return cls;
 }
 async function assertClassOwner(env, sess, classId) {
+  // 必须先排除学生：学生 id 与 users.id 是两张表的独立自增，
+  // 若只比较 owner_id === sess.id，学生 id 恰好等于班主任 id 时会被误判为班级所有者。
+  requireTeacher(sess);
   const cls = await getClass(env, classId);
   if (sess.role !== "admin" && cls.owner_id !== sess.id) forbidden("只有班主任可以修改该班级");
   return cls;

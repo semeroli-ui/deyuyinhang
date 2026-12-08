@@ -611,7 +611,7 @@
     } catch (e) { D.toast(e.message, "err"); D.busy(btn, false); }
   };
   D.actions["student-reset"] = async (el) => {
-    const ok = await D.confirm("重置密码", `将把「${el.dataset.name}」的密码重置为 <b>123456</b>，该生已登录的设备会立即退出。`, "确认重置");
+    const ok = await D.confirm("重置密码", `将把「${esc(el.dataset.name)}」的密码重置为 <b>123456</b>，该生已登录的设备会立即退出。`, "确认重置");
     if (!ok) return;
     try { await api(`students/${el.dataset.id}/reset`, { method: "POST", body: {} }); D.toast("密码已重置为 123456", "ok"); }
     catch (e) { D.toast(e.message, "err"); }
@@ -639,7 +639,7 @@
     } catch (e) { D.toast(e.message, "err"); D.busy(btn, false); }
   };
   D.actions["student-del"] = async (el) => {
-    const ok = await D.confirm("删除学生", `将从班级移除「${el.dataset.name}」，该生的流水记录也会一并删除，且不可恢复。`, "确认删除");
+    const ok = await D.confirm("删除学生", `将从班级移除「${esc(el.dataset.name)}」，该生的流水记录也会一并删除，且不可恢复。`, "确认删除");
     if (!ok) return;
     try {
       await api("students/" + el.dataset.id, { method: "DELETE" });
@@ -713,7 +713,7 @@
     } catch (e) { D.toast(e.message, "err"); }
   };
   D.actions["class-del"] = async (el) => {
-    const ok = await D.confirm("删除班级", `将删除「${el.dataset.name}」及其全部学生、流水、商品数据，不可恢复。`, "确认删除");
+    const ok = await D.confirm("删除班级", `将删除「${esc(el.dataset.name)}」及其全部学生、流水、商品数据，不可恢复。`, "确认删除");
     if (!ok) return;
     try {
       await api("classes/" + el.dataset.id, { method: "DELETE" });
@@ -771,7 +771,7 @@
     openRuleModal(rules.find((r) => String(r.id) === el.dataset.id), el.dataset.kind);
   };
   D.actions["rule-del"] = async (el) => {
-    const ok = await D.confirm("删除规则", `确认删除「${el.dataset.name}」？已产生的流水记录不受影响。`, "确认删除");
+    const ok = await D.confirm("删除规则", `确认删除「${esc(el.dataset.name)}」？已产生的流水记录不受影响。`, "确认删除");
     if (!ok) return;
     try { await api("rules/" + el.dataset.id, { method: "DELETE" }); D.toast("已删除", "ok"); D.renderPage("rules"); }
     catch (e) { D.toast(e.message, "err"); }
