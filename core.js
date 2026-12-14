@@ -369,10 +369,12 @@
             <button class="btn-ghost icon-btn hamburger" style="color:var(--ink)" data-act="toggle-nav" aria-label="菜单">
               <span class="ico-menu">${DYH.icon("menu")}</span><span class="ico-close">${DYH.icon("close")}</span>
             </button>
-            <div><h1 id="page-title">加载中</h1><div class="sub" id="page-sub"></div></div>
+            <div class="topbar-title"><h1 id="page-title">加载中</h1><div class="sub" id="page-sub"></div></div>
             <div class="spacer"></div>
-            ${role === "student" ? "" : `<div class="top-class"><select data-act="switch-class" aria-label="切换班级">${classOptions}</select></div>`}
-            <div id="top-actions" class="row" style="gap:8px"></div>
+            <div class="topbar-tools">
+              ${role === "student" ? "" : `<div class="top-class"><select data-act="switch-class" aria-label="切换班级">${classOptions}</select></div>`}
+              <div id="top-actions" class="row" style="gap:8px"></div>
+            </div>
           </header>
           <main class="content" id="content">
             <div class="card card-pad"><div class="skeleton" style="height:14px;width:120px"></div>
@@ -393,8 +395,15 @@
     `;
     document.body.classList.add("role-" + role);
     document.getElementById("app").innerHTML = shell;
+    window.addEventListener("resize", DYH.syncTopbarHeight);
+    DYH.syncTopbarHeight();
   };
 
+  // 手机端顶栏可能是两行，抽屉与遮罩的起点必须跟着实际高度走
+  DYH.syncTopbarHeight = function () {
+    const tb = document.querySelector(".topbar");
+    if (tb) document.documentElement.style.setProperty("--topbar-h", Math.ceil(tb.getBoundingClientRect().height) + "px");
+  };
   DYH.setTop = function (title, sub, actionsHtml) {
     const t = document.getElementById("page-title");
     const s = document.getElementById("page-sub");
@@ -402,6 +411,7 @@
     if (t) t.textContent = title;
     if (s) s.textContent = sub || "";
     if (a) a.innerHTML = actionsHtml || "";
+    DYH.syncTopbarHeight();
   };
 
   DYH.markNav = function (view) {

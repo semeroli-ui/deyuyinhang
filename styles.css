@@ -180,6 +180,7 @@ body::before {
 .topbar h1 { font-size: 18px; font-weight: 700; letter-spacing: .01em; }
 .topbar .sub { font-size: 12px; color: var(--muted); margin-top: 1px; }
 .topbar .spacer { flex: 1; }
+.topbar-tools { display: flex; align-items: center; gap: 10px; }
 .hamburger { display: none; }
 
 .content { padding: 24px 30px 64px; max-width: 1220px; width: 100%; margin: 0 auto; }
@@ -506,7 +507,7 @@ table.tbl tbody tr:hover { background: #fcf9f3; }
 
 /* 手机 ≤760px：抽屉侧栏 + 顶栏班级切换 + 底部快捷栏 */
 @media (max-width: 760px) {
-  :root { --sidebar: 260px; --topbar-h: 60px; }
+  :root { --sidebar: 260px; --topbar-h: 96px; }
   .sidebar {
     position: fixed; left: 0; top: var(--topbar-h); bottom: 0; height: auto; z-index: 60;
     transform: translateX(-102%); transition: transform .24s cubic-bezier(.4,0,.2,1);
@@ -519,20 +520,30 @@ table.tbl tbody tr:hover { background: #fcf9f3; }
     background: rgba(15,25,22,.4); z-index: 55;
   }
   /* 顶栏压在抽屉/遮罩之上，标题、班级切换、操作按钮不会被挡 */
+  /* 两行顶栏：第一行只有汉堡 + 完整标题，第二行放班级/月份/打印等工具 */
   .topbar {
     position: sticky; top: 0; z-index: 70;
-    padding: 10px 12px; gap: 8px; min-height: var(--topbar-h);
+    flex-wrap: wrap; align-content: flex-start;
+    padding: 10px 12px; gap: 8px; min-height: 0;
   }
-  .topbar > div:nth-child(2) { min-width: 0; flex: 0 1 auto; }
+  .topbar .hamburger { order: 1; }
+  .topbar-title { flex: 1 1 auto; min-width: 0; }
   .topbar h1 {
     font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
   .topbar .sub { display: none; }
-  .topbar .spacer { flex: 1 1 0; min-width: 4px; }
-  .top-class { display: block; }
+  .topbar .spacer { display: none; }
+  .topbar-tools {
+    flex: 0 0 100%; order: 2;
+    display: flex; align-items: center; gap: 8px; margin-top: 2px;
+  }
+  .top-class { display: block; flex: 0 0 auto; }
   .top-class select { max-width: 34vw; }
-  #top-actions { flex: none; }
+  #top-actions { flex: 1 1 auto; min-width: 0; justify-content: flex-end; }
   #top-actions .btn { white-space: nowrap; padding: 8px 10px; font-size: 12.5px; }
+  /* 学生端没有班级下拉，保持单行即可 */
+  body.role-student .topbar { flex-wrap: nowrap; }
+  body.role-student .topbar-tools { flex: 0 1 auto; margin-top: 0; }
   /* 汉堡在抽屉展开时变 X，明确表示可关闭 */
   .hamburger { display: grid; }
   .hamburger .ico-menu, .hamburger .ico-close { display: grid; place-items: center; }
