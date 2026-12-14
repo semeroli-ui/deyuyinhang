@@ -366,7 +366,9 @@
         </aside>
         <div class="main">
           <header class="topbar">
-            <button class="btn-ghost icon-btn hamburger" style="color:var(--ink)" data-act="toggle-nav" aria-label="菜单">${DYH.icon("menu")}</button>
+            <button class="btn-ghost icon-btn hamburger" style="color:var(--ink)" data-act="toggle-nav" aria-label="菜单">
+              <span class="ico-menu">${DYH.icon("menu")}</span><span class="ico-close">${DYH.icon("close")}</span>
+            </button>
             <div><h1 id="page-title">加载中</h1><div class="sub" id="page-sub"></div></div>
             <div class="spacer"></div>
             ${role === "student" ? "" : `<div class="top-class"><select data-act="switch-class" aria-label="切换班级">${classOptions}</select></div>`}
@@ -407,6 +409,7 @@
     document.querySelectorAll(".tabbar a").forEach((el) => el.classList.toggle("active", el.dataset.view === view));
     const sb = document.getElementById("sidebar");
     if (sb) sb.classList.remove("open");
+    document.body.classList.remove("nav-open");
     const scrim = document.querySelector(".scrim");
     if (scrim) scrim.remove();
   };
@@ -554,13 +557,17 @@
   DYH.closeNav = function () {
     const sb = document.getElementById("sidebar");
     if (sb) sb.classList.remove("open");
+    document.body.classList.remove("nav-open");
     const scrim = document.querySelector(".scrim");
     if (scrim) scrim.remove();
   };
   DYH.actions["toggle-nav"] = () => {
     const sb = document.getElementById("sidebar");
     if (!sb) return;
+    // 已展开时再点汉堡 = 关闭（图标此时显示 X）
+    if (sb.classList.contains("open")) { DYH.closeNav(); return; }
     sb.classList.add("open");
+    document.body.classList.add("nav-open");
     if (document.querySelector(".scrim")) return;
     const scrim = document.createElement("div");
     scrim.className = "scrim";

@@ -506,22 +506,41 @@ table.tbl tbody tr:hover { background: #fcf9f3; }
 
 /* 手机 ≤760px：抽屉侧栏 + 顶栏班级切换 + 底部快捷栏 */
 @media (max-width: 760px) {
-  :root { --sidebar: 260px; }
+  :root { --sidebar: 260px; --topbar-h: 60px; }
   .sidebar {
-    position: fixed; left: 0; top: 0; bottom: 0; z-index: 60;
+    position: fixed; left: 0; top: var(--topbar-h); bottom: 0; height: auto; z-index: 60;
     transform: translateX(-102%); transition: transform .24s cubic-bezier(.4,0,.2,1);
     box-shadow: 0 0 60px rgba(0,0,0,.3);
   }
   .sidebar.open { transform: none; }
-  /* 遮罩由 JS 挂在 .app 内，与侧栏同属一个层叠上下文，60 > 55 才生效 */
-  .scrim { position: fixed; inset: 0; background: rgba(15,25,22,.4); z-index: 55; }
-  .hamburger { display: grid; }
-  .topbar { padding: 12px 14px; gap: 10px; }
-  .topbar h1 { font-size: 16px; }
+  /* 遮罩与抽屉都从顶栏下方开始，顶栏始终可见可点；遮罩挂在 .app 内保证层级正确 */
+  .scrim {
+    position: fixed; top: var(--topbar-h); left: 0; right: 0; bottom: 0;
+    background: rgba(15,25,22,.4); z-index: 55;
+  }
+  /* 顶栏压在抽屉/遮罩之上，标题、班级切换、操作按钮不会被挡 */
+  .topbar {
+    position: sticky; top: 0; z-index: 70;
+    padding: 10px 12px; gap: 8px; min-height: var(--topbar-h);
+  }
+  .topbar > div:nth-child(2) { min-width: 0; flex: 0 1 auto; }
+  .topbar h1 {
+    font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
   .topbar .sub { display: none; }
+  .topbar .spacer { flex: 1 1 0; min-width: 4px; }
+  .top-class { display: block; }
+  .top-class select { max-width: 34vw; }
+  #top-actions { flex: none; }
+  #top-actions .btn { white-space: nowrap; padding: 8px 10px; font-size: 12.5px; }
+  /* 汉堡在抽屉展开时变 X，明确表示可关闭 */
+  .hamburger { display: grid; }
+  .hamburger .ico-menu, .hamburger .ico-close { display: grid; place-items: center; }
+  .hamburger .ico-close { display: none; }
+  body.nav-open .hamburger .ico-menu { display: none; }
+  body.nav-open .hamburger .ico-close { display: grid; }
   .content { padding: 16px 14px 92px; }
   .grid-4, .grid-3, .grid-2 { grid-template-columns: minmax(0, 1fr); }
-  .top-class { display: block; }
   /* 弹窗改底部抽屉，拇指更容易点到按钮 */
   .modal-mask { align-items: flex-end; padding: 0; }
   .modal {
