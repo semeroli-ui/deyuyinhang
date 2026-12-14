@@ -21,3 +21,7 @@
 
 /app.html
   Cache-Control: no-cache
+
+# 实际访问路径是 /app（Pages 把 /app.html 308 到这里），同样要求每次回源校验
+/app
+  Cache-Control: no-cache
