@@ -3,7 +3,7 @@
    ============================================================= */
 (function () {
   const DYH = (window.DYH = {
-    state: { token: "", me: null, role: "", gradeScope: "", classes: [], classId: null, view: "", booted: false },
+    state: { token: "", me: null, role: "", gradeScope: "", teacherKind: "homeroom", sharedClasses: [], classes: [], classId: null, view: "", booted: false },
     views: {},
     actions: {},
     forms: {},
@@ -290,6 +290,7 @@
       { group: "配置与管理", items: [
         { id: "shop", label: "德育商城", icon: "gift" },
         { id: "students", label: "学生名单", icon: "users" },
+        { id: "colleagues", label: "共同管理", icon: "shield" },
         { id: "rules", label: "规则库", icon: "book" },
         { id: "report", label: "月度报告", icon: "chart" },
       ] },
@@ -332,7 +333,8 @@
     const gradeScope = S.gradeScope || "";
     const sub = role === "student" ? (S.me.class_name || "学生")
       : role === "admin" ? "学校管理员"
-      : gradeScope ? `${gradeScope} · 年级主任` : "班主任";
+      : gradeScope ? `${gradeScope} · 年级主任`
+      : S.teacherKind === "subject" ? `任课教师 · ${(S.sharedClasses || []).length}/6 班` : "班主任";
     const classOptions = DYH.classOptions();
     const groups = DYH.nav(role).slice();
     if (gradeScope && role !== "student") {
@@ -453,14 +455,19 @@
 
   DYH.requireClass = function (content) {
     if (DYH.state.classId) return false;
+    const isSubject = DYH.state.teacherKind === "subject" && DYH.state.role !== "admin";
     document.getElementById("content").innerHTML = `
       <div class="card card-pad" style="text-align:center;padding:48px 24px;max-width:560px;margin:0 auto">
         <div style="font-size:34px;margin-bottom:10px">🏦</div>
-        <h2 style="font-size:18px;margin-bottom:8px">先建一个班级，再开始存德育币</h2>
+        <h2 style="font-size:18px;margin-bottom:8px">${isSubject ? "还没有被分配到班级" : "先建一个班级，再开始存德育币"}</h2>
         <p style="font-size:13px;color:var(--muted);line-height:1.9;margin-bottom:18px">
-          每个班级有独立的口令、名单、规则库和德育商城。<br>建好之后把「班级口令」发给学生，他们就能登录查看自己的存折。
+          ${isSubject
+            ? "请把你的<b>注册用户名</b>告诉班主任或学校管理员，由 TA 在「共同管理」或「教师账号」里把你加入所教班级。<br>加入后刷新即可使用；一个任课教师账号最多共同管理 6 个班。"
+            : "每个班级有独立的口令、名单、规则库和德育商城。<br>建好之后把「班级口令」发给学生，他们就能登录查看自己的存折。"}
         </p>
-        <button class="btn btn-primary" data-act="class-new">创建我的第一个班级</button>
+        ${isSubject
+          ? `<button class="btn" data-act="reload-page">刷新页面</button>`
+          : `<button class="btn btn-primary" data-act="class-new">创建我的第一个班级</button>`}
       </div>`;
     return true;
   };
@@ -526,7 +533,7 @@
       body: `<div class="row" style="gap:12px;margin-bottom:16px">
           <div class="avatar" style="width:44px;height:44px;font-size:17px;background:var(--brand-soft);color:var(--brand);border:none">${esc((p.name || p.username || "?").slice(0, 1))}</div>
           <div><div style="font-size:15px;font-weight:700">${esc(p.name || "")}</div>
-            <div style="font-size:12px;color:var(--muted)">用户名 ${esc(p.username || "")} · ${S.role === "admin" ? "学校管理员" : S.gradeScope ? `${esc(S.gradeScope)} 年级主任` : "教师"}</div></div>
+            <div style="font-size:12px;color:var(--muted)">用户名 ${esc(p.username || "")} · ${S.role === "admin" ? "学校管理员" : S.gradeScope ? `${esc(S.gradeScope)} 年级主任` : S.teacherKind === "subject" ? "任课教师" : "班主任"}</div></div>
         </div>
         <form data-form="my-pwd">
           <label class="field"><span>当前密码</span>

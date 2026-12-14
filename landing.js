@@ -8,7 +8,7 @@
   const titles = {
     teacher: ["登录德育银行", "老师用账号，学生用班级口令 + 学号"],
     student: ["查看我的存折", "输入班主任发的班级口令和你自己的学号"],
-    register: ["创建教师账号", "第一个注册的账号将自动成为学校管理员"],
+    register: ["创建教师账号", "班主任带自己的班，任课教师可被分配到最多 6 个班"],
   };
 
   function setErr(key, msg) {
@@ -106,12 +106,13 @@
     const username = String(fd.get("username") || "").trim();
     const password = String(fd.get("password") || "");
     const school = String(fd.get("school") || "").trim();
+    const teacherKind = String(fd.get("teacher_kind") || "homeroom") === "subject" ? "subject" : "homeroom";
     if (!name) return setErr("register", "请填写姓名");
     if (!/^[A-Za-z0-9_.\u4e00-\u9fa5]{3,30}$/.test(username)) return setErr("register", "用户名需 3 位以上，只能用字母、数字、下划线或中文");
     if (password.length < 6) return setErr("register", "密码至少 6 位");
     setBusy(forms.register, true);
     try {
-      const j = await post("auth/register", { name, username, password, school });
+      const j = await post("auth/register", { name, username, password, school, teacher_kind: teacherKind });
       enter(j.data.token, j.data.user);
     } catch (err) {
       setErr("register", err.message);

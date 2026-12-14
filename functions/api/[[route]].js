@@ -219,6 +219,9 @@ const LEGACY_RULE_NAMES = [
   "艺术活动参与", "迟到 / 早退", "未完成作业", "课堂违纪", "与同学发生冲突",
 ];
 
+/* 任课教师最多可被分配共同管理的班级数（不含自己创建的班级）。 */
+const MAX_SHARED_CLASSES = 6;
+
 let rulesChecked = false;
 async function ensureConventionRules(env) {
   if (rulesChecked) return;
@@ -247,6 +250,10 @@ async function ensureSchema(env) {
     "CREATE TABLE IF NOT EXISTS idempotency (key TEXT PRIMARY KEY, created_at INTEGER NOT NULL DEFAULT (unixepoch()))",
     // 年级主任负责的年级；空/NULL 表示普通教师。用 TRIM 比较，避免填写时多打空格导致不匹配。
     "ALTER TABLE users ADD COLUMN grade_scope TEXT",
+    // 注册身份：homeroom=班主任，subject=任课教师（可被分配到多个班共同管理）
+    "ALTER TABLE users ADD COLUMN teacher_kind TEXT NOT NULL DEFAULT 'homeroom'",
+    "CREATE TABLE IF NOT EXISTS class_teachers (class_id INTEGER NOT NULL, user_id INTEGER NOT NULL, created_at INTEGER NOT NULL DEFAULT (unixepoch()), PRIMARY KEY (class_id, user_id))",
+    "CREATE INDEX IF NOT EXISTS idx_class_teachers_user ON class_teachers(user_id)",
   ];
   for (const sql of ddl) {
     try { await env.DB.prepare(sql).run(); } catch { /* 列/表已存在 */ }
@@ -286,13 +293,16 @@ async function auth(env, request) {
     return { role: "student", id: st.id, studentId: st.id, classId: st.class_id, name: st.name,
       mustChange: !!st.must_change, token };
   }
-  const u = await env.DB.prepare("SELECT id, name, username, role, grade_scope FROM users WHERE id = ?").bind(row.user_id).first();
+  const u = await env.DB.prepare("SELECT id, name, username, role, grade_scope, teacher_kind FROM users WHERE id = ?").bind(row.user_id).first();
   if (!u) return null;
+  // 任课教师被授权共同管理的班级；与 canManageClass 共用，避免「看得见却点不动」
+  const shared = (await env.DB.prepare("SELECT class_id FROM class_teachers WHERE user_id = ?").bind(u.id).all()).results;
   // ADMIN_USERNAME 是应急指定管理员；与登录返回值保持一致，避免出现「界面显示管理员却处处 403」
   const isAdmin = u.role === "admin"
     || (env.ADMIN_USERNAME && String(u.username).toLowerCase() === String(env.ADMIN_USERNAME).trim().toLowerCase());
   return { role: isAdmin ? "admin" : "teacher", id: u.id, name: u.name, username: u.username,
-    gradeScope: normGrade(u.grade_scope), token };
+    gradeScope: normGrade(u.grade_scope), teacherKind: u.teacher_kind === "subject" ? "subject" : "homeroom",
+    sharedClasses: shared.map((r) => Number(r.class_id)), token };
 }
 function requireTeacher(sess) {
   if (!sess || sess.role === "student") forbidden("仅教师可使用此功能");
@@ -318,8 +328,16 @@ async function getClass(env, id) {
   if (!cls) notFound("班级不存在");
   return cls;
 }
-// 教师可管理：自己创建的班级，或（被设为年级主任时）负责年级下的所有班级
+// 教师可管理：自己创建的班级、所负责年级下的所有班级、或被授权共同管理的班级
 function canManageClass(sess, cls) {
+  if (sess.role === "admin") return true;
+  if (cls.owner_id === sess.id) return true;
+  if (sess.sharedClasses && sess.sharedClasses.some((id) => Number(id) === Number(cls.id))) return true;
+  return !!sess.gradeScope && gradeMatch(cls.grade, sess.gradeScope);
+}
+// 班级归属级权限：改班级信息 / 删班 / 换口令 / 分配任课教师，
+// 不含「仅被授权共同管理」的任课教师，避免共享账号改掉班级归属。
+function canOwnClass(sess, cls) {
   if (sess.role === "admin") return true;
   if (cls.owner_id === sess.id) return true;
   return !!sess.gradeScope && gradeMatch(cls.grade, sess.gradeScope);
@@ -330,7 +348,7 @@ async function classAccess(env, sess, classId) {
     if (cls.id !== sess.classId) forbidden("只能访问自己所在的班级");
     return cls;
   }
-  if (!canManageClass(sess, cls)) forbidden("只能管理自己或所负责年级的班级");
+  if (!canManageClass(sess, cls)) forbidden("只能管理自己、所负责年级或共同管理的班级");
   return cls;
 }
 async function assertClassOwner(env, sess, classId) {
@@ -338,7 +356,13 @@ async function assertClassOwner(env, sess, classId) {
   // 若只比较 owner_id === sess.id，学生 id 恰好等于班主任 id 时会被误判为班级所有者。
   requireTeacher(sess);
   const cls = await getClass(env, classId);
-  if (!canManageClass(sess, cls)) forbidden("只有班主任或本年级主任可以修改该班级");
+  if (!canManageClass(sess, cls)) forbidden("只有班主任、年级主任或共同管理教师可以操作该班级");
+  return cls;
+}
+async function assertClassOwnerStrict(env, sess, classId) {
+  requireTeacher(sess);
+  const cls = await getClass(env, classId);
+  if (!canOwnClass(sess, cls)) forbidden("只有班主任、年级主任或学校管理员可以设置班级");
   return cls;
 }
 
@@ -425,9 +449,11 @@ export async function onRequest(context) {
       const total = await env.DB.prepare("SELECT COUNT(*) AS n FROM users").first();
       // 系统第一个账号自动成为学校管理员
       const role = (total && total.n > 0) ? "teacher" : "admin";
+      // 注册时可选身份：班主任（默认）/ 任课教师；首位管理员固定为班主任身份
+      const teacherKind = role === "admin" ? "homeroom" : (body.teacher_kind === "subject" ? "subject" : "homeroom");
       const res = await env.DB.prepare(
-        "INSERT INTO users (username, name, pass_hash, salt, role, school) VALUES (?, ?, ?, ?, ?, ?)"
-      ).bind(username, name, hash, salt, role, school).run();
+        "INSERT INTO users (username, name, pass_hash, salt, role, school, teacher_kind) VALUES (?, ?, ?, ?, ?, ?, ?)"
+      ).bind(username, name, hash, salt, role, school, teacherKind).run();
 
       const uid = res.meta.last_row_id;
       const token = randomB64(32);
@@ -435,8 +461,11 @@ export async function onRequest(context) {
       await env.DB.prepare(
         "INSERT INTO sessions (token, user_id, role, expires_at) VALUES (?, ?, 'teacher', unixepoch() + ?)"
       ).bind(th, uid, SESSION_DAYS * 86400).run();
-      await audit(env, { id: uid, name }, "register", "user:" + uid, "注册账号，角色 " + role, ip);
-      return ok({ token, user: { id: uid, username, name, role, school } }, role === "admin" ? "注册成功，你是首位注册用户，已自动获得学校管理员权限" : "注册成功");
+      await audit(env, { id: uid, name }, "register", "user:" + uid,
+        `注册账号，角色 ${role}，身份 ${teacherKind === "subject" ? "任课教师" : "班主任"}`, ip);
+      return ok({ token, user: { id: uid, username, name, role, school, teacher_kind: teacherKind } },
+        role === "admin" ? "注册成功，你是首位注册用户，已自动获得学校管理员权限"
+          : teacherKind === "subject" ? "注册成功，请联系班主任或管理员把你加入所教班级" : "注册成功");
     }
 
     if (path === "auth/login" && method === "POST") {
@@ -475,7 +504,8 @@ export async function onRequest(context) {
         return ok({
           token,
           user: { id: u.id, username: u.username, name: u.name, role: isAdmin ? "admin" : "teacher",
-            school: u.school || "", grade_scope: normGrade(u.grade_scope) },
+            school: u.school || "", grade_scope: normGrade(u.grade_scope),
+            teacher_kind: u.teacher_kind === "subject" ? "subject" : "homeroom" },
         }, "登录成功");
       }
 
@@ -535,8 +565,11 @@ export async function onRequest(context) {
           rank: rank ? rank.r : 1, must_change: st.must_change ? 1 : 0,
         });
       }
-      const u = await env.DB.prepare("SELECT id, username, name, role, school, created_at, grade_scope FROM users WHERE id = ?").bind(sess.id).first();
-      return ok({ role: sess.role, grade_scope: sess.gradeScope || "", profile: u });
+      const u = await env.DB.prepare("SELECT id, username, name, role, school, created_at, grade_scope, teacher_kind FROM users WHERE id = ?").bind(sess.id).first();
+      return ok({ role: sess.role, grade_scope: sess.gradeScope || "",
+        teacher_kind: sess.role === "admin" ? "admin" : sess.teacherKind,
+        shared_class_count: (sess.sharedClasses || []).length,
+        shared_classes: sess.sharedClasses || [], profile: u });
     }
 
     if (path === "me/password" && method === "POST") {
@@ -601,7 +634,7 @@ export async function onRequest(context) {
       const classId = int(seg[1], 1, 1e9, "班级 ID");
 
       if (seg.length === 2 && method === "PATCH") {
-        await assertClassOwner(env, sess, classId);
+        await assertClassOwnerStrict(env, sess, classId);
         const body = await readJson(request);
         const name = text(body.name, 30, "班级名称");
         const grade = text(body.grade, 20);
@@ -610,24 +643,67 @@ export async function onRequest(context) {
       }
 
       if (seg.length === 2 && method === "DELETE") {
-        await assertClassOwner(env, sess, classId);
+        await assertClassOwnerStrict(env, sess, classId);
         const st = await env.DB.prepare("SELECT COUNT(*) AS n FROM students WHERE class_id = ?").bind(classId).first();
         if (st.n > 0) bad("班级内还有学生，请先清空学生名单");
         await env.DB.prepare("DELETE FROM items WHERE class_id = ?").bind(classId).run();
         await env.DB.prepare("DELETE FROM rules WHERE class_id = ?").bind(classId).run();
         await env.DB.prepare("DELETE FROM redemptions WHERE class_id = ?").bind(classId).run();
         await env.DB.prepare("DELETE FROM transactions WHERE class_id = ?").bind(classId).run();
+        await env.DB.prepare("DELETE FROM class_teachers WHERE class_id = ?").bind(classId).run();
         await env.DB.prepare("DELETE FROM classes WHERE id = ?").bind(classId).run();
         await audit(env, sess, "class.delete", "class:" + classId, "", ip);
         return ok({}, "班级已删除");
       }
 
       if (seg[2] === "rotate-code" && method === "POST") {
-        await assertClassOwner(env, sess, classId);
+        await assertClassOwnerStrict(env, sess, classId);
         const code = await uniqueClassCode(env);
         await env.DB.prepare("UPDATE classes SET code = ? WHERE id = ?").bind(code, classId).run();
         await audit(env, sess, "class.rotate", "class:" + classId, "", ip);
         return ok({ code }, "班级口令已更换，请重新告知学生");
+      }
+
+      /* ----- 任课教师共同管理：班主任 / 年级主任 / 管理员分配 ----- */
+      if (seg[2] === "teachers" && seg.length === 3 && method === "GET") {
+        await classAccess(env, sess, classId);
+        const rows = (await env.DB.prepare(
+          `SELECT u.id, u.name, u.username,
+             (SELECT COUNT(*) FROM class_teachers x WHERE x.user_id = u.id) AS shared_count
+           FROM class_teachers ct JOIN users u ON u.id = ct.user_id
+           WHERE ct.class_id = ? ORDER BY u.id`
+        ).bind(classId).all()).results;
+        return ok(rows);
+      }
+
+      if (seg[2] === "teachers" && seg.length === 3 && method === "POST") {
+        const cls = await assertClassOwnerStrict(env, sess, classId);
+        const body = await readJson(request);
+        const username = text(body.username, 30, "用户名").toLowerCase();
+        const u = await env.DB.prepare("SELECT id, name, username, role, teacher_kind FROM users WHERE lower(username) = ?").bind(username).first();
+        if (!u) notFound("找不到该用户名，请先让这位老师在首页注册并选择「任课教师」");
+        if (u.role === "admin") bad("学校管理员已可查看全校班级，无需分配");
+        if (u.teacher_kind !== "subject") bad("该账号注册身份为班主任，请管理员在「教师账号」里先改为任课教师身份");
+        if (Number(u.id) === Number(cls.owner_id)) bad("该账号已是本班班主任，无需重复添加");
+        const dup = await env.DB.prepare("SELECT 1 FROM class_teachers WHERE class_id = ? AND user_id = ?").bind(classId, u.id).first();
+        if (dup) bad("该教师已在共同管理名单中");
+        const cnt = await env.DB.prepare("SELECT COUNT(*) AS n FROM class_teachers WHERE user_id = ?").bind(u.id).first();
+        if (cnt.n >= MAX_SHARED_CLASSES) bad(`每位任课教师最多共同管理 ${MAX_SHARED_CLASSES} 个班级`);
+        await env.DB.prepare("INSERT INTO class_teachers (class_id, user_id) VALUES (?, ?)").bind(classId, u.id).run();
+        await audit(env, sess, "class.teacher.add", "class:" + classId, `添加任课教师 ${u.name}（${u.username}）`, ip);
+        return ok({ id: u.id, name: u.name, username: u.username, shared_count: cnt.n + 1 }, `已添加 ${u.name} 共同管理本班`);
+      }
+
+      if (seg[2] === "teachers" && seg[3] && seg.length === 4 && method === "DELETE") {
+        await assertClassOwnerStrict(env, sess, classId);
+        const uid = int(seg[3], 1, 1e9, "用户 ID");
+        const row = await env.DB.prepare(
+          "SELECT u.name FROM class_teachers ct JOIN users u ON u.id = ct.user_id WHERE ct.class_id = ? AND ct.user_id = ?"
+        ).bind(classId, uid).first();
+        if (!row) notFound("该教师不在共同管理名单中");
+        await env.DB.prepare("DELETE FROM class_teachers WHERE class_id = ? AND user_id = ?").bind(classId, uid).run();
+        await audit(env, sess, "class.teacher.remove", "class:" + classId, `移除任课教师 ${row.name}`, ip);
+        return ok({}, "已移除共同管理权限，该教师的其它班级不受影响");
       }
 
       if (seg[2] === "students" && seg.length === 3 && method === "GET") {
@@ -1233,10 +1309,13 @@ export async function onRequest(context) {
     if (path === "admin/users" && method === "GET") {
       requireAdmin(sess);
       const rows = (await env.DB.prepare(
-        `SELECT u.id, u.username, u.name, u.school, u.created_at, u.grade_scope,
+        `SELECT u.id, u.username, u.name, u.school, u.created_at, u.grade_scope, u.teacher_kind,
            CASE WHEN u.role = 'admin' OR u.username = ? THEN 'admin' ELSE 'teacher' END AS role,
            (SELECT COUNT(*) FROM classes c WHERE c.owner_id = u.id) AS class_count,
-           (SELECT COUNT(*) FROM students s WHERE s.class_id IN (SELECT id FROM classes c WHERE c.owner_id = u.id)) AS student_count
+           (SELECT COUNT(*) FROM students s WHERE s.class_id IN (SELECT id FROM classes c WHERE c.owner_id = u.id)) AS student_count,
+           (SELECT COUNT(*) FROM class_teachers ct WHERE ct.user_id = u.id) AS shared_count,
+           (SELECT GROUP_CONCAT(c.name) FROM class_teachers ct JOIN classes c ON c.id = ct.class_id WHERE ct.user_id = u.id) AS shared_classes,
+           (SELECT GROUP_CONCAT(ct.class_id) FROM class_teachers ct WHERE ct.user_id = u.id) AS shared_ids
          FROM users u ORDER BY u.id`
       ).bind(env.ADMIN_USERNAME || "\u0000").all()).results;
       return ok(rows);
@@ -1273,6 +1352,48 @@ export async function onRequest(context) {
       await env.DB.prepare("UPDATE users SET grade_scope = ? WHERE id = ?").bind(grade || null, uid).run();
       await audit(env, sess, "admin.grade", "user:" + uid, grade ? `设为 ${grade} 年级主任` : "取消年级主任", ip);
       return ok({}, grade ? `已设为 ${grade} 年级主任` : "已取消年级主任");
+    }
+
+    /* ===================== 任课教师身份与班级分配（管理员） ===================== */
+    if (seg[0] === "admin" && seg[1] === "users" && seg[2] && seg[3] === "kind" && method === "POST") {
+      requireAdmin(sess);
+      const uid = int(seg[2], 1, 1e9, "用户 ID");
+      const body = await readJson(request);
+      const kind = body.teacher_kind === "subject" ? "subject" : "homeroom";
+      const target = await env.DB.prepare("SELECT id, role FROM users WHERE id = ?").bind(uid).first();
+      if (!target) notFound("用户不存在");
+      if (target.role === "admin") bad("学校管理员无需设置任课教师身份");
+      await env.DB.prepare("UPDATE users SET teacher_kind = ? WHERE id = ?").bind(kind, uid).run();
+      // 改回班主任时清掉共同管理授权，避免残留其它班级权限
+      if (kind === "homeroom") await env.DB.prepare("DELETE FROM class_teachers WHERE user_id = ?").bind(uid).run();
+      await audit(env, sess, "admin.teacher.kind", "user:" + uid,
+        kind === "subject" ? "设为任课教师" : "设为班主任（清空共同管理班级）", ip);
+      return ok({}, kind === "subject" ? "已设为任课教师，现在可以分配班级" : "已设为班主任，共同管理班级已清空");
+    }
+
+    // 一次性设置该任课教师共同管理的班级（全量替换，最多 MAX_SHARED_CLASSES 个）
+    if (seg[0] === "admin" && seg[1] === "users" && seg[2] && seg[3] === "classes" && method === "POST") {
+      requireAdmin(sess);
+      const uid = int(seg[2], 1, 1e9, "用户 ID");
+      const body = await readJson(request);
+      const target = await env.DB.prepare("SELECT id, name, role, teacher_kind FROM users WHERE id = ?").bind(uid).first();
+      if (!target) notFound("用户不存在");
+      if (target.role === "admin") bad("学校管理员已可查看全校班级，无需分配");
+      if (target.teacher_kind !== "subject") bad("请先把该账号身份改为任课教师");
+      const ids = Array.isArray(body.class_ids)
+        ? [...new Set(body.class_ids.map(Number))].filter((v) => Number.isInteger(v) && v > 0) : [];
+      if (ids.length > MAX_SHARED_CLASSES) bad(`每位任课教师最多共同管理 ${MAX_SHARED_CLASSES} 个班级`);
+      if (ids.length) {
+        const ph = ids.map(() => "?").join(",");
+        const found = (await env.DB.prepare(`SELECT id FROM classes WHERE id IN (${ph})`).bind(...ids).all()).results;
+        if (found.length !== ids.length) bad("部分班级不存在，请刷新后重试");
+      }
+      await env.DB.prepare("DELETE FROM class_teachers WHERE user_id = ?").bind(uid).run();
+      for (const cid of ids) {
+        await env.DB.prepare("INSERT INTO class_teachers (class_id, user_id) VALUES (?, ?)").bind(cid, uid).run();
+      }
+      await audit(env, sess, "admin.teacher.classes", "user:" + uid, `分配 ${ids.length} 个共同管理班级`, ip);
+      return ok({ class_ids: ids }, `已为 ${target.name} 分配 ${ids.length} 个班级`);
     }
 
     if (path === "admin/audit" && method === "GET") {

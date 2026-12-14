@@ -153,6 +153,10 @@ const R = {};
   check("class report", crep.body.success && crep.body.data.students.length === 6, crep.body.data && crep.body.data.students.length);
 
   console.log("\n[7] admin and safety");
+  const meTeacher = await call("me");
+  check("me has teacher_kind", ["admin", "homeroom"].includes(meTeacher.body.data.teacher_kind) && meTeacher.body.data.shared_class_count === 0, meTeacher.body.data);
+  const coteachers = await call("classes/" + cid + "/teachers");
+  check("colleagues endpoint", Array.isArray(coteachers.body.data), coteachers.body);
   const users = await call("admin/users");
   check("admin lists users", users.body.data.length >= 2, users.body.data && users.body.data.length);
   const logs = await call("admin/audit?limit=20");

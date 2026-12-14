@@ -51,6 +51,8 @@
     S.me = me;
     S.role = me.role;
     S.gradeScope = me.role === "student" ? "" : (me.grade_scope || "");
+    S.teacherKind = me.role === "admin" ? "homeroom" : (me.teacher_kind === "subject" ? "subject" : "homeroom");
+    S.sharedClasses = Array.isArray(me.shared_classes) ? me.shared_classes : [];
     S.mustChange = me.role === "student" && !!me.must_change;
 
     if (me.role !== "student") {

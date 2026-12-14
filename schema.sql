@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS users (
   salt        TEXT NOT NULL,
   role        TEXT NOT NULL DEFAULT 'teacher',   /* teacher | admin */
   grade_scope TEXT,                             /* 非空 = 该年级的年级主任，可管理本年级所有班级 */
+  teacher_kind TEXT NOT NULL DEFAULT 'homeroom', /* homeroom=班主任 | subject=任课教师（可被分配到多个班） */
   school      TEXT,
   created_at  INTEGER NOT NULL DEFAULT (unixepoch())
 );
@@ -39,6 +40,15 @@ CREATE TABLE IF NOT EXISTS classes (
   created_at  INTEGER NOT NULL DEFAULT (unixepoch())
 );
 CREATE INDEX IF NOT EXISTS idx_classes_owner ON classes(owner_id);
+
+/* ---------- 3b. 任课教师与班级的授权关系（最多 6 个班/教师） ---------- */
+CREATE TABLE IF NOT EXISTS class_teachers (
+  class_id    INTEGER NOT NULL,
+  user_id     INTEGER NOT NULL,
+  created_at  INTEGER NOT NULL DEFAULT (unixepoch()),
+  PRIMARY KEY (class_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_class_teachers_user ON class_teachers(user_id);
 
 /* ---------- 4. 学生 ---------- */
 CREATE TABLE IF NOT EXISTS students (

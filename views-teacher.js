@@ -529,6 +529,9 @@
     if (needClass("学生名单")) return;
     const c = cls();
     const students = await api(`classes/${D.state.classId}/students`);
+    const myUid = D.state.me && D.state.me.profile ? Number(D.state.me.profile.id) : 0;
+    const canEditClass = D.state.role === "admin" || Number(c.owner_id) === myUid
+      || (!!D.state.gradeScope && String(c.grade || "").replace(/\s+/g, "") === String(D.state.gradeScope).replace(/\s+/g, ""));
     D.setTop("学生名单", `${c.name} · ${students.length} 人 · 班级口令 ${c.code}`,
       `<button class="btn" data-act="class-new">${icon("plus")}新建班级</button>
        <button class="btn btn-primary" data-act="students-import">${icon("users")}批量导入</button>`);
@@ -541,8 +544,8 @@
         初始密码统一为 <b>123456</b>，建议提醒学生登录后自行修改。
       </div>
       <div class="spacer"></div>
-      <button class="btn btn-sm" data-act="class-rotate">更换口令</button>
-      <button class="btn btn-sm" data-act="class-edit">修改班级信息</button>
+      ${canEditClass ? `<button class="btn btn-sm" data-act="class-rotate">更换口令</button>
+      <button class="btn btn-sm" data-act="class-edit">修改班级信息</button>` : ""}
     </div>`;
 
     document.getElementById("content").innerHTML = `
@@ -577,14 +580,15 @@
     const classesCard = document.createElement("div");
     classesCard.className = "card";
     classesCard.style.marginTop = "16px";
-    classesCard.innerHTML = `<div class="card-head"><h3>我的班级</h3><div class="spacer"></div>
-      <span class="hint">${D.state.classes.length} / 12 个</span></div>
+    classesCard.innerHTML = `<div class="card-head"><h3>${D.state.teacherKind === "subject" && D.state.role !== "admin" ? "可管理的班级" : "我的班级"}</h3><div class="spacer"></div>
+      <span class="hint">${D.state.classes.length} 个班级</span></div>
       <div class="card-body" style="padding-top:10px;padding-bottom:10px">
         ${D.state.classes.map((k) => `<div class="rank-row">
           <div class="rank-no" style="background:var(--brand-soft);color:var(--brand)">${esc(k.name.slice(0, 1))}</div>
           <div class="rank-name"><b>${esc(k.name)}</b><span>${esc(k.grade || "未填写年级")} · ${k.student_count} 名学生 · 口令 ${esc(k.code)}</span></div>
           ${String(k.id) === String(D.state.classId) ? `<span class="chip brand">当前</span>` : `<button class="btn btn-sm" data-act="switch-to" data-id="${k.id}">切换</button>`}
-          ${D.state.classes.length > 1 ? `<button class="btn btn-sm btn-ghost" style="color:var(--out)" data-act="class-del" data-id="${k.id}" data-name="${esc(k.name)}">删除</button>` : ""}
+          ${D.state.classes.length > 1 && canEditClass && (D.state.role === "admin" || Number(k.owner_id) === myUid)
+            ? `<button class="btn btn-sm btn-ghost" style="color:var(--out)" data-act="class-del" data-id="${k.id}" data-name="${esc(k.name)}">删除</button>` : ""}
         </div>`).join("")}
       </div>`;
     document.getElementById("content").appendChild(classesCard);
