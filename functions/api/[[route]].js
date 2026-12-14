@@ -159,6 +159,87 @@ async function cleanupSessions(env) {
 /* 自动迁移：线上库可能早于本次安全更新创建，首次请求时补齐新列/新表。
    每条语句独立 try，已存在时静默跳过，不影响正常请求。 */
 let schemaChecked = false;
+
+/* 内置规则库：依据《七年级十班积分制班级公约（试行班规）》整理。
+   每条 = [名称, 分值, 类型, 分类, 图标, 排序]；分值为公约基准值，
+   公约中「+2-3 分 / 次」这类区间由教师在加分台按实际调整「本次分值」。
+   分类沿用规则库下拉的 9 类，方便教师自建本班规则时保持一致。 */
+const CONVENTION_RULES = [
+  ["课堂积极发言受表扬", 1, "add", "学习", "🙋", 10],
+  ["作业优秀被展示表扬", 1, "add", "学习", "📖", 11],
+  ["主动帮助同学·调解矛盾", 2, "add", "品德", "🤝", 12],
+  ["参与活动为班级争荣誉", 3, "add", "成长", "🏆", 13],
+  ["值日认真受表扬", 1, "add", "劳动", "🧹", 14],
+  ["优秀宿舍", 1, "add", "劳动", "🏠", 15],
+  ["上报安全隐患/不良行为", 1, "add", "纪律", "🔎", 16],
+  ["拾金不昧·诚实守信", 2, "add", "品德", "💎", 17],
+  ["主动承担额外劳动", 1, "add", "公益", "❤️", 18],
+  ["听写默写练习全对", 2, "add", "学习", "✍️", 19],
+  ["月考考核及格", 1, "add", "学习", "📈", 20],
+  ["月考考核优秀", 3, "add", "学习", "📈", 21],
+  ["月考年级前200名", 5, "add", "学习", "📈", 22],
+  ["月考年级前100名", 8, "add", "学习", "📈", 23],
+  ["月考年级前30名", 10, "add", "学习", "📈", 24],
+  ["统考总分及格", 5, "add", "学习", "🏅", 25],
+  ["统考考核优秀", 8, "add", "学习", "🏅", 26],
+  ["统考年级前200名", 10, "add", "学习", "🏅", 27],
+  ["统考年级前100名", 15, "add", "学习", "🏅", 28],
+  ["统考年级前30名", 20, "add", "学习", "🏅", 29],
+  ["统考年级前10名", 30, "add", "学习", "🏅", 30],
+  ["早读上课迟到", 2, "sub", "纪律", "⏰", 110],
+  ["上课讲话/传纸条/做小动作", 2, "sub", "纪律", "🔇", 111],
+  ["自习课交谈打闹扰乱秩序", 3, "sub", "纪律", "🔇", 112],
+  ["上课睡觉·不参与学习", 2, "sub", "纪律", "😴", 113],
+  ["作业迟交", 1, "sub", "学习", "📕", 114],
+  ["敷衍不完成作业", 2, "sub", "学习", "📕", 115],
+  ["考试作弊/传递答案", 50, "sub", "纪律", "⚠️", 116],
+  ["提前收拾书本离开/喧哗", 1, "sub", "纪律", "⏰", 117],
+  ["桌面抽屉脏乱", 1, "sub", "劳动", "🧹", 118],
+  ["值日不到位·卫生死角", 2, "sub", "劳动", "🧹", 119],
+  ["乱扔垃圾·随地吐痰", 2, "sub", "文明", "🌱", 120],
+  ["带电子产品/玩具入校", 10, "sub", "纪律", "📱", 121],
+  ["违规带入零食饮料", 2, "sub", "纪律", "🍪", 122],
+  ["乱涂乱画·踩踏桌椅", 5, "sub", "文明", "⚠️", 123],
+  ["宿舍内务扣分", 2, "sub", "劳动", "🏠", 124],
+  ["课间追逐打闹·走廊推搡", 3, "sub", "纪律", "⚠️", 125],
+  ["起侮辱外号·言语欺凌", 5, "sub", "文明", "⚠️", 126],
+  ["吵架打架", 10, "sub", "文明", "⚠️", 127],
+  ["擅自翻动拿取他人物品", 3, "sub", "品德", "⚠️", 128],
+  ["借物拒不归还", 2, "sub", "品德", "⚠️", 129],
+  ["餐桌浪费·喧哗被通报", 5, "sub", "文明", "🍚", 130],
+  ["仪容仪表不规范", 2, "sub", "文明", "👔", 131],
+  ["对师长言语失礼", 5, "sub", "品德", "⚠️", 132],
+  ["传播谣言·泄露隐私", 5, "sub", "品德", "⚠️", 133],
+];
+
+/* 升级前的 15 条通用模板，仅这些名字会被下线，教师自建的班级规则不受影响。 */
+const LEGACY_RULE_NAMES = [
+  "主动帮助同学", "拾金不昧 / 诚实守信", "课堂表现优秀", "作业认真完成", "学习成绩进步",
+  "值日认真负责", "参加志愿服务", "文明礼貌用语", "爱护公物与环境", "体育比赛 / 锻炼表现",
+  "艺术活动参与", "迟到 / 早退", "未完成作业", "课堂违纪", "与同学发生冲突",
+];
+
+let rulesChecked = false;
+async function ensureConventionRules(env) {
+  if (rulesChecked) return;
+  const total = await env.DB.prepare("SELECT COUNT(*) AS n FROM rules WHERE class_id IS NULL AND is_system = 1").first();
+  const sentinel = await env.DB.prepare("SELECT 1 FROM rules WHERE class_id IS NULL AND is_system = 1 AND name = ?")
+    .bind(CONVENTION_RULES[0][0]).first();
+  if (sentinel && total.n === CONVENTION_RULES.length) { rulesChecked = true; return; }
+  if (!sentinel) {
+    for (const n of LEGACY_RULE_NAMES) {
+      await env.DB.prepare("DELETE FROM rules WHERE class_id IS NULL AND is_system = 1 AND name = ?").bind(n).run();
+    }
+  }
+  for (const [name, points, kind, category, icon, sort] of CONVENTION_RULES) {
+    await env.DB.prepare(
+      "INSERT INTO rules (class_id, name, points, kind, category, icon, sort, is_system) " +
+      "SELECT NULL, ?, ?, ?, ?, ?, ?, 1 WHERE NOT EXISTS (SELECT 1 FROM rules WHERE class_id IS NULL AND name = ?)"
+    ).bind(name, points, kind, category, icon, sort, name).run();
+  }
+  rulesChecked = true;
+}
+
 async function ensureSchema(env) {
   if (schemaChecked) return;
   const ddl = [
@@ -170,6 +251,8 @@ async function ensureSchema(env) {
   for (const sql of ddl) {
     try { await env.DB.prepare(sql).run(); } catch { /* 列/表已存在 */ }
   }
+  // 规则库升级：把旧的 15 条通用模板替换为班级公约内置规则（幂等）。
+  try { await ensureConventionRules(env); } catch (e) { console.error("ensureConventionRules failed", e && e.message); }
   schemaChecked = true;
 }
 

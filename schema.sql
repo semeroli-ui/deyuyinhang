@@ -155,64 +155,188 @@ CREATE TABLE IF NOT EXISTS idempotency (
 );
 
 /* ============================================================
-   内置德育规则模板（15 条，全校可用，教师可另建本班规则）
+   内置德育规则模板（45 条，全校通用，教师可另建本班规则）
+   依据《七年级十班积分制班级公约（试行班规）》整理；分值为公约基准值，
+   区间分值由教师在加分台调整「本次分值」。
+   与 functions/api/[[route]].js 中 CONVENTION_RULES 保持一致。
    ============================================================ */
-INSERT INTO rules (class_id, name, points, kind, category, icon, sort, is_system)
-SELECT NULL, '主动帮助同学', 2, 'add', '品德', '🤝', 10, 1
-WHERE NOT EXISTS (SELECT 1 FROM rules WHERE class_id IS NULL AND name = '主动帮助同学');
 
 INSERT INTO rules (class_id, name, points, kind, category, icon, sort, is_system)
-SELECT NULL, '拾金不昧 / 诚实守信', 5, 'add', '品德', '💎', 11, 1
-WHERE NOT EXISTS (SELECT 1 FROM rules WHERE class_id IS NULL AND name = '拾金不昧 / 诚实守信');
+SELECT NULL, '课堂积极发言受表扬', 1, 'add', '学习', '🙋', 10, 1
+WHERE NOT EXISTS (SELECT 1 FROM rules WHERE class_id IS NULL AND name = '课堂积极发言受表扬');
 
 INSERT INTO rules (class_id, name, points, kind, category, icon, sort, is_system)
-SELECT NULL, '课堂表现优秀', 2, 'add', '学习', '🙋', 20, 1
-WHERE NOT EXISTS (SELECT 1 FROM rules WHERE class_id IS NULL AND name = '课堂表现优秀');
+SELECT NULL, '作业优秀被展示表扬', 1, 'add', '学习', '📖', 11, 1
+WHERE NOT EXISTS (SELECT 1 FROM rules WHERE class_id IS NULL AND name = '作业优秀被展示表扬');
 
 INSERT INTO rules (class_id, name, points, kind, category, icon, sort, is_system)
-SELECT NULL, '作业认真完成', 1, 'add', '学习', '📖', 21, 1
-WHERE NOT EXISTS (SELECT 1 FROM rules WHERE class_id IS NULL AND name = '作业认真完成');
+SELECT NULL, '主动帮助同学·调解矛盾', 2, 'add', '品德', '🤝', 12, 1
+WHERE NOT EXISTS (SELECT 1 FROM rules WHERE class_id IS NULL AND name = '主动帮助同学·调解矛盾');
 
 INSERT INTO rules (class_id, name, points, kind, category, icon, sort, is_system)
-SELECT NULL, '学习成绩进步', 3, 'add', '学习', '📈', 22, 1
-WHERE NOT EXISTS (SELECT 1 FROM rules WHERE class_id IS NULL AND name = '学习成绩进步');
+SELECT NULL, '参与活动为班级争荣誉', 3, 'add', '成长', '🏆', 13, 1
+WHERE NOT EXISTS (SELECT 1 FROM rules WHERE class_id IS NULL AND name = '参与活动为班级争荣誉');
 
 INSERT INTO rules (class_id, name, points, kind, category, icon, sort, is_system)
-SELECT NULL, '值日认真负责', 2, 'add', '劳动', '🧹', 30, 1
-WHERE NOT EXISTS (SELECT 1 FROM rules WHERE class_id IS NULL AND name = '值日认真负责');
+SELECT NULL, '值日认真受表扬', 1, 'add', '劳动', '🧹', 14, 1
+WHERE NOT EXISTS (SELECT 1 FROM rules WHERE class_id IS NULL AND name = '值日认真受表扬');
 
 INSERT INTO rules (class_id, name, points, kind, category, icon, sort, is_system)
-SELECT NULL, '参加志愿服务', 5, 'add', '公益', '❤️', 31, 1
-WHERE NOT EXISTS (SELECT 1 FROM rules WHERE class_id IS NULL AND name = '参加志愿服务');
+SELECT NULL, '优秀宿舍', 1, 'add', '劳动', '🏠', 15, 1
+WHERE NOT EXISTS (SELECT 1 FROM rules WHERE class_id IS NULL AND name = '优秀宿舍');
 
 INSERT INTO rules (class_id, name, points, kind, category, icon, sort, is_system)
-SELECT NULL, '文明礼貌用语', 1, 'add', '文明', '😊', 40, 1
-WHERE NOT EXISTS (SELECT 1 FROM rules WHERE class_id IS NULL AND name = '文明礼貌用语');
+SELECT NULL, '上报安全隐患/不良行为', 1, 'add', '纪律', '🔎', 16, 1
+WHERE NOT EXISTS (SELECT 1 FROM rules WHERE class_id IS NULL AND name = '上报安全隐患/不良行为');
 
 INSERT INTO rules (class_id, name, points, kind, category, icon, sort, is_system)
-SELECT NULL, '爱护公物与环境', 2, 'add', '文明', '🌱', 41, 1
-WHERE NOT EXISTS (SELECT 1 FROM rules WHERE class_id IS NULL AND name = '爱护公物与环境');
+SELECT NULL, '拾金不昧·诚实守信', 2, 'add', '品德', '💎', 17, 1
+WHERE NOT EXISTS (SELECT 1 FROM rules WHERE class_id IS NULL AND name = '拾金不昧·诚实守信');
 
 INSERT INTO rules (class_id, name, points, kind, category, icon, sort, is_system)
-SELECT NULL, '体育比赛 / 锻炼表现', 3, 'add', '健体', '🏃', 50, 1
-WHERE NOT EXISTS (SELECT 1 FROM rules WHERE class_id IS NULL AND name = '体育比赛 / 锻炼表现');
+SELECT NULL, '主动承担额外劳动', 1, 'add', '公益', '❤️', 18, 1
+WHERE NOT EXISTS (SELECT 1 FROM rules WHERE class_id IS NULL AND name = '主动承担额外劳动');
 
 INSERT INTO rules (class_id, name, points, kind, category, icon, sort, is_system)
-SELECT NULL, '艺术活动参与', 2, 'add', '美育', '🎨', 51, 1
-WHERE NOT EXISTS (SELECT 1 FROM rules WHERE class_id IS NULL AND name = '艺术活动参与');
+SELECT NULL, '听写默写练习全对', 2, 'add', '学习', '✍️', 19, 1
+WHERE NOT EXISTS (SELECT 1 FROM rules WHERE class_id IS NULL AND name = '听写默写练习全对');
 
 INSERT INTO rules (class_id, name, points, kind, category, icon, sort, is_system)
-SELECT NULL, '迟到 / 早退', 1, 'sub', '纪律', '⏰', 60, 1
-WHERE NOT EXISTS (SELECT 1 FROM rules WHERE class_id IS NULL AND name = '迟到 / 早退');
+SELECT NULL, '月考考核及格', 1, 'add', '学习', '📈', 20, 1
+WHERE NOT EXISTS (SELECT 1 FROM rules WHERE class_id IS NULL AND name = '月考考核及格');
 
 INSERT INTO rules (class_id, name, points, kind, category, icon, sort, is_system)
-SELECT NULL, '未完成作业', 2, 'sub', '学习', '📕', 61, 1
-WHERE NOT EXISTS (SELECT 1 FROM rules WHERE class_id IS NULL AND name = '未完成作业');
+SELECT NULL, '月考考核优秀', 3, 'add', '学习', '📈', 21, 1
+WHERE NOT EXISTS (SELECT 1 FROM rules WHERE class_id IS NULL AND name = '月考考核优秀');
 
 INSERT INTO rules (class_id, name, points, kind, category, icon, sort, is_system)
-SELECT NULL, '课堂违纪', 2, 'sub', '纪律', '🔇', 62, 1
-WHERE NOT EXISTS (SELECT 1 FROM rules WHERE class_id IS NULL AND name = '课堂违纪');
+SELECT NULL, '月考年级前200名', 5, 'add', '学习', '📈', 22, 1
+WHERE NOT EXISTS (SELECT 1 FROM rules WHERE class_id IS NULL AND name = '月考年级前200名');
 
 INSERT INTO rules (class_id, name, points, kind, category, icon, sort, is_system)
-SELECT NULL, '与同学发生冲突', 3, 'sub', '文明', '⚠️', 63, 1
-WHERE NOT EXISTS (SELECT 1 FROM rules WHERE class_id IS NULL AND name = '与同学发生冲突');
+SELECT NULL, '月考年级前100名', 8, 'add', '学习', '📈', 23, 1
+WHERE NOT EXISTS (SELECT 1 FROM rules WHERE class_id IS NULL AND name = '月考年级前100名');
+
+INSERT INTO rules (class_id, name, points, kind, category, icon, sort, is_system)
+SELECT NULL, '月考年级前30名', 10, 'add', '学习', '📈', 24, 1
+WHERE NOT EXISTS (SELECT 1 FROM rules WHERE class_id IS NULL AND name = '月考年级前30名');
+
+INSERT INTO rules (class_id, name, points, kind, category, icon, sort, is_system)
+SELECT NULL, '统考总分及格', 5, 'add', '学习', '🏅', 25, 1
+WHERE NOT EXISTS (SELECT 1 FROM rules WHERE class_id IS NULL AND name = '统考总分及格');
+
+INSERT INTO rules (class_id, name, points, kind, category, icon, sort, is_system)
+SELECT NULL, '统考考核优秀', 8, 'add', '学习', '🏅', 26, 1
+WHERE NOT EXISTS (SELECT 1 FROM rules WHERE class_id IS NULL AND name = '统考考核优秀');
+
+INSERT INTO rules (class_id, name, points, kind, category, icon, sort, is_system)
+SELECT NULL, '统考年级前200名', 10, 'add', '学习', '🏅', 27, 1
+WHERE NOT EXISTS (SELECT 1 FROM rules WHERE class_id IS NULL AND name = '统考年级前200名');
+
+INSERT INTO rules (class_id, name, points, kind, category, icon, sort, is_system)
+SELECT NULL, '统考年级前100名', 15, 'add', '学习', '🏅', 28, 1
+WHERE NOT EXISTS (SELECT 1 FROM rules WHERE class_id IS NULL AND name = '统考年级前100名');
+
+INSERT INTO rules (class_id, name, points, kind, category, icon, sort, is_system)
+SELECT NULL, '统考年级前30名', 20, 'add', '学习', '🏅', 29, 1
+WHERE NOT EXISTS (SELECT 1 FROM rules WHERE class_id IS NULL AND name = '统考年级前30名');
+
+INSERT INTO rules (class_id, name, points, kind, category, icon, sort, is_system)
+SELECT NULL, '统考年级前10名', 30, 'add', '学习', '🏅', 30, 1
+WHERE NOT EXISTS (SELECT 1 FROM rules WHERE class_id IS NULL AND name = '统考年级前10名');
+
+INSERT INTO rules (class_id, name, points, kind, category, icon, sort, is_system)
+SELECT NULL, '早读上课迟到', 2, 'sub', '纪律', '⏰', 110, 1
+WHERE NOT EXISTS (SELECT 1 FROM rules WHERE class_id IS NULL AND name = '早读上课迟到');
+
+INSERT INTO rules (class_id, name, points, kind, category, icon, sort, is_system)
+SELECT NULL, '上课讲话/传纸条/做小动作', 2, 'sub', '纪律', '🔇', 111, 1
+WHERE NOT EXISTS (SELECT 1 FROM rules WHERE class_id IS NULL AND name = '上课讲话/传纸条/做小动作');
+
+INSERT INTO rules (class_id, name, points, kind, category, icon, sort, is_system)
+SELECT NULL, '自习课交谈打闹扰乱秩序', 3, 'sub', '纪律', '🔇', 112, 1
+WHERE NOT EXISTS (SELECT 1 FROM rules WHERE class_id IS NULL AND name = '自习课交谈打闹扰乱秩序');
+
+INSERT INTO rules (class_id, name, points, kind, category, icon, sort, is_system)
+SELECT NULL, '上课睡觉·不参与学习', 2, 'sub', '纪律', '😴', 113, 1
+WHERE NOT EXISTS (SELECT 1 FROM rules WHERE class_id IS NULL AND name = '上课睡觉·不参与学习');
+
+INSERT INTO rules (class_id, name, points, kind, category, icon, sort, is_system)
+SELECT NULL, '作业迟交', 1, 'sub', '学习', '📕', 114, 1
+WHERE NOT EXISTS (SELECT 1 FROM rules WHERE class_id IS NULL AND name = '作业迟交');
+
+INSERT INTO rules (class_id, name, points, kind, category, icon, sort, is_system)
+SELECT NULL, '敷衍不完成作业', 2, 'sub', '学习', '📕', 115, 1
+WHERE NOT EXISTS (SELECT 1 FROM rules WHERE class_id IS NULL AND name = '敷衍不完成作业');
+
+INSERT INTO rules (class_id, name, points, kind, category, icon, sort, is_system)
+SELECT NULL, '考试作弊/传递答案', 50, 'sub', '纪律', '⚠️', 116, 1
+WHERE NOT EXISTS (SELECT 1 FROM rules WHERE class_id IS NULL AND name = '考试作弊/传递答案');
+
+INSERT INTO rules (class_id, name, points, kind, category, icon, sort, is_system)
+SELECT NULL, '提前收拾书本离开/喧哗', 1, 'sub', '纪律', '⏰', 117, 1
+WHERE NOT EXISTS (SELECT 1 FROM rules WHERE class_id IS NULL AND name = '提前收拾书本离开/喧哗');
+
+INSERT INTO rules (class_id, name, points, kind, category, icon, sort, is_system)
+SELECT NULL, '桌面抽屉脏乱', 1, 'sub', '劳动', '🧹', 118, 1
+WHERE NOT EXISTS (SELECT 1 FROM rules WHERE class_id IS NULL AND name = '桌面抽屉脏乱');
+
+INSERT INTO rules (class_id, name, points, kind, category, icon, sort, is_system)
+SELECT NULL, '值日不到位·卫生死角', 2, 'sub', '劳动', '🧹', 119, 1
+WHERE NOT EXISTS (SELECT 1 FROM rules WHERE class_id IS NULL AND name = '值日不到位·卫生死角');
+
+INSERT INTO rules (class_id, name, points, kind, category, icon, sort, is_system)
+SELECT NULL, '乱扔垃圾·随地吐痰', 2, 'sub', '文明', '🌱', 120, 1
+WHERE NOT EXISTS (SELECT 1 FROM rules WHERE class_id IS NULL AND name = '乱扔垃圾·随地吐痰');
+
+INSERT INTO rules (class_id, name, points, kind, category, icon, sort, is_system)
+SELECT NULL, '带电子产品/玩具入校', 10, 'sub', '纪律', '📱', 121, 1
+WHERE NOT EXISTS (SELECT 1 FROM rules WHERE class_id IS NULL AND name = '带电子产品/玩具入校');
+
+INSERT INTO rules (class_id, name, points, kind, category, icon, sort, is_system)
+SELECT NULL, '违规带入零食饮料', 2, 'sub', '纪律', '🍪', 122, 1
+WHERE NOT EXISTS (SELECT 1 FROM rules WHERE class_id IS NULL AND name = '违规带入零食饮料');
+
+INSERT INTO rules (class_id, name, points, kind, category, icon, sort, is_system)
+SELECT NULL, '乱涂乱画·踩踏桌椅', 5, 'sub', '文明', '⚠️', 123, 1
+WHERE NOT EXISTS (SELECT 1 FROM rules WHERE class_id IS NULL AND name = '乱涂乱画·踩踏桌椅');
+
+INSERT INTO rules (class_id, name, points, kind, category, icon, sort, is_system)
+SELECT NULL, '宿舍内务扣分', 2, 'sub', '劳动', '🏠', 124, 1
+WHERE NOT EXISTS (SELECT 1 FROM rules WHERE class_id IS NULL AND name = '宿舍内务扣分');
+
+INSERT INTO rules (class_id, name, points, kind, category, icon, sort, is_system)
+SELECT NULL, '课间追逐打闹·走廊推搡', 3, 'sub', '纪律', '⚠️', 125, 1
+WHERE NOT EXISTS (SELECT 1 FROM rules WHERE class_id IS NULL AND name = '课间追逐打闹·走廊推搡');
+
+INSERT INTO rules (class_id, name, points, kind, category, icon, sort, is_system)
+SELECT NULL, '起侮辱外号·言语欺凌', 5, 'sub', '文明', '⚠️', 126, 1
+WHERE NOT EXISTS (SELECT 1 FROM rules WHERE class_id IS NULL AND name = '起侮辱外号·言语欺凌');
+
+INSERT INTO rules (class_id, name, points, kind, category, icon, sort, is_system)
+SELECT NULL, '吵架打架', 10, 'sub', '文明', '⚠️', 127, 1
+WHERE NOT EXISTS (SELECT 1 FROM rules WHERE class_id IS NULL AND name = '吵架打架');
+
+INSERT INTO rules (class_id, name, points, kind, category, icon, sort, is_system)
+SELECT NULL, '擅自翻动拿取他人物品', 3, 'sub', '品德', '⚠️', 128, 1
+WHERE NOT EXISTS (SELECT 1 FROM rules WHERE class_id IS NULL AND name = '擅自翻动拿取他人物品');
+
+INSERT INTO rules (class_id, name, points, kind, category, icon, sort, is_system)
+SELECT NULL, '借物拒不归还', 2, 'sub', '品德', '⚠️', 129, 1
+WHERE NOT EXISTS (SELECT 1 FROM rules WHERE class_id IS NULL AND name = '借物拒不归还');
+
+INSERT INTO rules (class_id, name, points, kind, category, icon, sort, is_system)
+SELECT NULL, '餐桌浪费·喧哗被通报', 5, 'sub', '文明', '🍚', 130, 1
+WHERE NOT EXISTS (SELECT 1 FROM rules WHERE class_id IS NULL AND name = '餐桌浪费·喧哗被通报');
+
+INSERT INTO rules (class_id, name, points, kind, category, icon, sort, is_system)
+SELECT NULL, '仪容仪表不规范', 2, 'sub', '文明', '👔', 131, 1
+WHERE NOT EXISTS (SELECT 1 FROM rules WHERE class_id IS NULL AND name = '仪容仪表不规范');
+
+INSERT INTO rules (class_id, name, points, kind, category, icon, sort, is_system)
+SELECT NULL, '对师长言语失礼', 5, 'sub', '品德', '⚠️', 132, 1
+WHERE NOT EXISTS (SELECT 1 FROM rules WHERE class_id IS NULL AND name = '对师长言语失礼');
+
+INSERT INTO rules (class_id, name, points, kind, category, icon, sort, is_system)
+SELECT NULL, '传播谣言·泄露隐私', 5, 'sub', '品德', '⚠️', 133, 1
+WHERE NOT EXISTS (SELECT 1 FROM rules WHERE class_id IS NULL AND name = '传播谣言·泄露隐私');

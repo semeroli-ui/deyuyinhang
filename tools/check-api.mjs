@@ -74,7 +74,13 @@ const R = {};
 
   console.log("\n[3] rules and points");
   const rules = await call("rules?class_id=" + cid);
-  check("15 built-in rules", rules.body.data.filter((r) => r.is_system).length === 15, rules.body.data.length);
+  const sys = rules.body.data.filter((r) => r.is_system);
+  check("45 built-in convention rules", sys.length === 45, sys.length);
+  const cheat = sys.find((r) => r.name === "考试作弊/传递答案");
+  check("convention heavy deduct rule", !!cheat && cheat.points === 50 && cheat.kind === "sub", cheat);
+  const top = sys.find((r) => r.name === "统考年级前10名");
+  check("convention top award rule", !!top && top.points === 30 && top.kind === "add", top);
+  check("legacy templates removed", !sys.some((r) => r.name === "主动帮助同学"), sys.length);
   const addRule = rules.body.data.find((r) => r.kind === "add");
   const subRule = rules.body.data.find((r) => r.kind === "sub");
 

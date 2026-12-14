@@ -744,7 +744,7 @@
     const rules = await api("rules?class_id=" + D.state.classId);
     const adds = rules.filter((r) => r.kind === "add");
     const subs = rules.filter((r) => r.kind === "sub");
-    D.setTop("规则库", "常用事由一键加分，本班规则可自行增删",
+    D.setTop("规则库", "内置《七年级十班积分制班级公约》规则，本班规则可自行增删",
       `<button class="btn btn-primary" data-act="rule-add" data-kind="add">${icon("plus")}添加规则</button>`);
 
     const group = (list, kind) => list.map((r) => `
@@ -775,7 +775,7 @@
         </div>
       </div>
       <div class="notice" style="margin-top:16px">${icon("info")}
-        <div>内置模板全校通用、不可删除；本班自定义规则只在当前班级生效。扣分建议只用于反复提醒无效的情况，并且一定要跟学生说明原因。</div></div>`;
+        <div>内置模板按《七年级十班积分制班级公约（试行班规）》整理，全校通用、不可删除，共 45 条（加分 21 条、扣分 24 条）。公约中「+2-3 分 / 次」等区间取基准值，教师在加分台按实际调整「本次分值」即可；本班自定义规则只在当前班级生效。扣分建议只用于反复提醒无效的情况，并且一定要跟学生说明原因。</div></div>`;
   };
   D.actions["rule-add"] = (el) => openRuleModal(null, el.dataset.kind || "add");
   D.actions["rule-edit"] = async (el) => {
