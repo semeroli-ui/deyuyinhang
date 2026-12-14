@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS users (
   pass_hash   TEXT NOT NULL,
   salt        TEXT NOT NULL,
   role        TEXT NOT NULL DEFAULT 'teacher',   /* teacher | admin */
+  grade_scope TEXT,                             /* 非空 = 该年级的年级主任，可管理本年级所有班级 */
   school      TEXT,
   created_at  INTEGER NOT NULL DEFAULT (unixepoch())
 );

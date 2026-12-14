@@ -3,7 +3,7 @@
    ============================================================= */
 (function () {
   const DYH = (window.DYH = {
-    state: { token: "", me: null, role: "", classes: [], classId: null, view: "", booted: false },
+    state: { token: "", me: null, role: "", gradeScope: "", classes: [], classId: null, view: "", booted: false },
     views: {},
     actions: {},
     forms: {},
@@ -318,10 +318,10 @@
   };
 
   DYH.syncClassBox = function () {
-    const sel = document.querySelector('.class-box select[data-act="switch-class"]');
-    if (!sel) return;
     const html = DYH.classOptions();
-    if (sel.innerHTML !== html) sel.innerHTML = html;
+    document.querySelectorAll('select[data-act="switch-class"]').forEach((sel) => {
+      if (sel.innerHTML !== html) sel.innerHTML = html;
+    });
   };
 
   DYH.renderShell = function () {
@@ -329,9 +329,16 @@
     const role = S.role;
     const profile = S.me && S.me.profile ? S.me.profile : {};
     const displayName = role === "student" ? profile.name : (profile.name || profile.username || "老师");
-    const sub = role === "student" ? (S.me.class_name || "学生") : role === "admin" ? "学校管理员" : "班主任";
+    const gradeScope = S.gradeScope || "";
+    const sub = role === "student" ? (S.me.class_name || "学生")
+      : role === "admin" ? "学校管理员"
+      : gradeScope ? `${gradeScope} · 年级主任` : "班主任";
     const classOptions = DYH.classOptions();
-    const groupHtml = DYH.nav(role).map((g) => `
+    const groups = DYH.nav(role).slice();
+    if (gradeScope && role !== "student") {
+      groups.push({ group: "年级管理", items: [{ id: "grade", label: "年级概览", icon: "school" }] });
+    }
+    const groupHtml = groups.map((g) => `
       <div class="nav-group">${g.group}</div>
       ${g.items.map((it) => `<button class="nav-item" data-act="nav" data-view="${it.id}">
         ${DYH.icon(it.icon)}<span>${it.label}</span>${navBadge(it)}</button>`).join("")}
@@ -362,6 +369,7 @@
             <button class="btn-ghost icon-btn hamburger" style="color:var(--ink)" data-act="toggle-nav" aria-label="菜单">${DYH.icon("menu")}</button>
             <div><h1 id="page-title">加载中</h1><div class="sub" id="page-sub"></div></div>
             <div class="spacer"></div>
+            ${role === "student" ? "" : `<div class="top-class"><select data-act="switch-class" aria-label="切换班级">${classOptions}</select></div>`}
             <div id="top-actions" class="row" style="gap:8px"></div>
           </header>
           <main class="content" id="content">
@@ -371,8 +379,15 @@
           </main>
         </div>
       </div>
-      ${role === "student" ? `<nav class="tabbar" id="tabbar">${DYH.nav("student")[0].items.map((it) =>
-        `<a href="#/${it.id}" data-view="${it.id}">${DYH.icon(it.icon)}<span>${it.label}</span></a>`).join("")}</nav>` : ""}
+      ${role === "student"
+        ? `<nav class="tabbar" id="tabbar">${DYH.nav("student")[0].items.map((it) =>
+            `<a href="#/${it.id}" data-view="${it.id}">${DYH.icon(it.icon)}<span>${it.label}</span></a>`).join("")}</nav>`
+        : `<nav class="tabbar quickbar" id="quickbar">${[
+            { id: "home", label: "工作台", icon: "grid" },
+            { id: "award", label: "加分台", icon: "plus" },
+            { id: "review", label: "审批", icon: "check" },
+            { id: "students", label: "名单", icon: "users" },
+          ].map((it) => `<a href="#/${it.id}" data-view="${it.id}">${DYH.icon(it.icon)}<span>${it.label}</span></a>`).join("")}</nav>`}
     `;
     document.body.classList.add("role-" + role);
     document.getElementById("app").innerHTML = shell;
@@ -498,7 +513,7 @@
       body: `<div class="row" style="gap:12px;margin-bottom:16px">
           <div class="avatar" style="width:44px;height:44px;font-size:17px;background:var(--brand-soft);color:var(--brand);border:none">${esc((p.name || p.username || "?").slice(0, 1))}</div>
           <div><div style="font-size:15px;font-weight:700">${esc(p.name || "")}</div>
-            <div style="font-size:12px;color:var(--muted)">用户名 ${esc(p.username || "")} · ${S.role === "admin" ? "学校管理员" : "教师"}</div></div>
+            <div style="font-size:12px;color:var(--muted)">用户名 ${esc(p.username || "")} · ${S.role === "admin" ? "学校管理员" : S.gradeScope ? `${esc(S.gradeScope)} 年级主任` : "教师"}</div></div>
         </div>
         <form data-form="my-pwd">
           <label class="field"><span>当前密码</span>
@@ -536,24 +551,42 @@
       DYH.busy(btn, false);
     }
   };
+  DYH.closeNav = function () {
+    const sb = document.getElementById("sidebar");
+    if (sb) sb.classList.remove("open");
+    const scrim = document.querySelector(".scrim");
+    if (scrim) scrim.remove();
+  };
   DYH.actions["toggle-nav"] = () => {
     const sb = document.getElementById("sidebar");
     if (!sb) return;
     sb.classList.add("open");
+    if (document.querySelector(".scrim")) return;
     const scrim = document.createElement("div");
     scrim.className = "scrim";
     scrim.dataset.act = "close-nav";
-    document.body.appendChild(scrim);
-    setTimeout(() => scrim.addEventListener("click", () => { sb.classList.remove("open"); scrim.remove(); }), 0);
+    // 遮罩必须挂在 .app 内：.app 的 position:relative + z-index:1 会创建层叠上下文，
+    // 挂到 body 时 z-index:55 反而盖住侧栏的 60，菜单看得见却点不到。
+    (document.querySelector(".app") || document.body).appendChild(scrim);
   };
-  DYH.actions["switch-class"] = (el) => {
-    DYH.state.classId = Number(el.value) || null;
-    localStorage.setItem("dyh.class", String(DYH.state.classId || ""));
+  DYH.actions["close-nav"] = () => DYH.closeNav();
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") DYH.closeNav(); });
+  function switchClass(el) {
+    const next = Number(el.value) || null;
+    if (String(next) === String(DYH.state.classId)) return;
+    DYH.state.classId = next;
+    localStorage.setItem("dyh.class", String(next || ""));
     DYH.badges = {};
     const v = (location.hash || "").replace("#/", "") || "home";
     DYH.renderPage(v);
     DYH.refreshBadges();
-  };
+  }
+  DYH.actions["switch-class"] = (el) => switchClass(el);
+  // 原生 select 在手机/平板上常只触发 change，补一条委托；与 click 委托幂等，不会重复渲染
+  document.addEventListener("change", (e) => {
+    const sel = e.target.closest('select[data-act="switch-class"]');
+    if (sel) switchClass(sel);
+  });
 
   /* 时间范围快捷 */
   DYH.monthOptions = function (count) {

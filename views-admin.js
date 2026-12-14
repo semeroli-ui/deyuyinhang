@@ -61,24 +61,29 @@
       <div class="card">
         <div class="card-head"><h3>账号列表</h3><div class="spacer"></div><span class="hint">新教师请自行在首页注册</span></div>
         <div class="table-wrap"><table class="tbl">
-          <thead><tr><th>姓名</th><th>用户名</th><th>角色</th><th style="text-align:right">班级</th><th style="text-align:right">学生</th><th>注册时间</th><th></th></tr></thead>
+          <thead><tr><th>姓名</th><th>用户名</th><th>角色</th><th>年级主任</th><th style="text-align:right">班级</th><th style="text-align:right">学生</th><th>注册时间</th><th></th></tr></thead>
           <tbody>${users.map((u) => `
             <tr>
               <td><b style="font-weight:600">${esc(u.name)}</b></td>
               <td class="mono td-muted">${esc(u.username)}</td>
               <td><span class="chip ${u.role === "admin" ? "gold" : ""}">${u.role === "admin" ? "学校管理员" : "教师"}</span></td>
+              <td>${u.grade_scope ? `<span class="chip gold">${esc(u.grade_scope)} 年级</span>` : `<span class="td-muted">—</span>`}</td>
               <td style="text-align:right" class="mono">${u.class_count}</td>
               <td style="text-align:right" class="mono">${u.student_count}</td>
               <td class="td-muted">${esc(fmt.time(u.created_at))}</td>
               <td style="text-align:right">${String(u.id) === String(D.state.me.profile.id)
                 ? `<span class="chip">当前账号</span>`
-                : `<button class="btn btn-sm btn-ghost" data-act="role-toggle" data-id="${u.id}" data-role="${u.role}">${u.role === "admin" ? "取消管理员" : "设为管理员"}</button>`}</td>
+                : `<div class="row" style="gap:6px;justify-content:flex-end">
+                    <button class="btn btn-sm btn-ghost" data-act="grade-set" data-id="${u.id}" data-name="${esc(u.name)}" data-grade="${esc(u.grade_scope || "")}">${u.grade_scope ? "调整年级" : "设为年级主任"}</button>
+                    <button class="btn btn-sm btn-ghost" data-act="role-toggle" data-id="${u.id}" data-role="${u.role}">${u.role === "admin" ? "取消管理员" : "设为管理员"}</button>
+                  </div>`}</td>
             </tr>`).join("")}</tbody>
         </table></div>
       </div>
       <div class="card card-pad" style="margin-top:14px;font-size:12px;color:var(--muted);line-height:1.9">
-        <b style="color:var(--ink-2)">权限说明</b>：教师只能管理自己创建的班级；学校管理员可以查看全校所有班级数据、调整账号权限、查看操作日志。
-        系统至少保留一位管理员，且不能取消自己的管理员权限。
+        <b style="color:var(--ink-2)">权限说明</b>：教师只能管理自己创建的班级；<b>年级主任</b>可管理所负责年级下的所有班级；
+        学校管理员可以查看全校所有班级数据、调整账号权限、查看操作日志。
+        系统至少保留一位管理员，且不能取消自己的管理员权限。年级取自班级的「年级」字段，年级主任不能跨年级操作。
       </div>`;
   };
   D.actions["role-toggle"] = async (el) => {
@@ -92,6 +97,43 @@
     } catch (e) { D.toast(e.message, "err"); }
   };
 
+  /* ---------------- 指定年级主任 ---------------- */
+  D.actions["grade-set"] = async (el) => {
+    const uid = el.dataset.id, name = el.dataset.name || "", current = el.dataset.grade || "";
+    let grades = [];
+    try {
+      const cs = await api("classes");
+      grades = [...new Set(cs.map((c) => String(c.grade || "").trim()).filter(Boolean))];
+    } catch (e) { D.toast(e.message, "err"); return; }
+    if (!grades.length) return D.toast("还没有填写年级的班级，请先创建班级并填写年级", "err");
+    D.modal({
+      title: "设置年级主任",
+      body: `<p style="font-size:13px;color:var(--ink-2);line-height:1.8;margin-bottom:12px">
+          为 <b>${esc(name)}</b> 指定负责年级后，该账号可查看和运营本年级<b>所有班级</b>（含其他班主任创建的班级）。</p>
+        <form data-form="grade-scope" data-id="${uid}">
+          <label class="field"><span>负责年级</span>
+            <select class="input" name="grade">
+              <option value="">不担任年级主任（仅管理自己的班级）</option>
+              ${grades.map((g) => `<option value="${esc(g)}" ${g === current ? "selected" : ""}>${esc(g)}</option>`).join("")}
+            </select></label>
+          <div class="notice" style="margin:8px 0 14px">${icon("info")}
+            <div>年级取自各班级的「年级」字段；如需新增年级，先创建班级并填写年级。</div></div>
+          <button class="btn btn-primary" type="submit" data-submit>保存</button>
+        </form>`,
+      footer: null,
+    });
+  };
+  D.forms["grade-scope"] = async (f) => {
+    const btn = f.querySelector("[data-submit]");
+    D.busy(btn, true);
+    try {
+      await api(`admin/users/${f.dataset.id}/grade`, { method: "POST", body: { grade: f.grade.value } });
+      D.closeModal();
+      D.toast("年级主任权限已更新", "ok");
+      D.renderPage("accounts");
+    } catch (e) { D.toast(e.message, "err"); D.busy(btn, false); }
+  };
+
   /* ---------------- 操作日志 ---------------- */
   D.views["admin:audit"] = async function () {
     const rows = await api("admin/audit?limit=120");
@@ -99,7 +141,8 @@
       "register": "注册账号", "class.create": "创建班级", "class.delete": "删除班级", "class.rotate": "更换口令",
       "student.import": "导入名单", "student.delete": "删除学生", "student.reset": "重置密码",
       "points.award": "加分", "points.deduct": "扣分", "points.revert": "撤销记录",
-      "redeem.approve": "通过兑换", "password.change": "修改密码", "admin.role": "调整权限", "admin.reset": "清空数据",
+      "redeem.approve": "通过兑换", "password.change": "修改密码", "admin.role": "调整权限",
+      "admin.grade": "设置年级主任", "admin.reset": "清空数据",
     };
     D.setTop("操作日志", "关键操作留痕，便于追溯", "");
     document.getElementById("content").innerHTML = `

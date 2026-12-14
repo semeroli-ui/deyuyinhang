@@ -482,12 +482,30 @@ table.tbl tbody tr:hover { background: #fcf9f3; }
   .card { box-shadow: none; break-inside: avoid; }
 }
 
-/* ===================== 响应式 ===================== */
-@media (max-width: 1080px) {
-  .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .grid-32, .grid-23 { grid-template-columns: minmax(0, 1fr); }
+/* ===================== 响应式：桌面 / 平板 / 手机 ===================== */
+/* 桌面 >1080px：238px 常驻侧栏 + 四列卡片（上方默认样式） */
+
+/* 手机端顶栏班级切换：桌面与平板用侧栏下拉，这里默认隐藏 */
+.top-class { display: none; min-width: 0; }
+.top-class select {
+  max-width: 40vw; height: 36px; padding: 0 8px;
+  border: 1px solid var(--line); border-radius: 9px;
+  background: #fffdf9; color: var(--brand-deep); font-size: 12.5px; font-weight: 600;
 }
-@media (max-width: 860px) {
+
+/* 平板 761–1080px：常驻窄侧栏，网格降列，表格可横向滑动 */
+@media (max-width: 1080px) {
+  :root { --sidebar: 200px; }
+  .grid-4, .grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .grid-32, .grid-23 { grid-template-columns: minmax(0, 1fr); }
+  .sidebar { padding: 18px 10px 12px; }
+  .brand-text span { display: none; }
+  .content { padding: 20px 20px 56px; }
+  .table-wrap { -webkit-overflow-scrolling: touch; }
+}
+
+/* 手机 ≤760px：抽屉侧栏 + 顶栏班级切换 + 底部快捷栏 */
+@media (max-width: 760px) {
   :root { --sidebar: 260px; }
   .sidebar {
     position: fixed; left: 0; top: 0; bottom: 0; z-index: 60;
@@ -495,23 +513,32 @@ table.tbl tbody tr:hover { background: #fcf9f3; }
     box-shadow: 0 0 60px rgba(0,0,0,.3);
   }
   .sidebar.open { transform: none; }
+  /* 遮罩由 JS 挂在 .app 内，与侧栏同属一个层叠上下文，60 > 55 才生效 */
   .scrim { position: fixed; inset: 0; background: rgba(15,25,22,.4); z-index: 55; }
   .hamburger { display: grid; }
-  .topbar { padding: 12px 16px; }
+  .topbar { padding: 12px 14px; gap: 10px; }
   .topbar h1 { font-size: 16px; }
-  .content { padding: 16px 14px 40px; }
-  .grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .topbar .sub { display: none; }
+  .content { padding: 16px 14px 92px; }
+  .grid-4, .grid-3, .grid-2 { grid-template-columns: minmax(0, 1fr); }
+  .top-class { display: block; }
+  /* 弹窗改底部抽屉，拇指更容易点到按钮 */
+  .modal-mask { align-items: flex-end; padding: 0; }
+  .modal {
+    width: 100%; max-width: none; border-radius: 18px 18px 0 0; max-height: 88vh;
+    padding-bottom: env(safe-area-inset-bottom); animation: sheet .22s ease;
+  }
+  @keyframes sheet { from { transform: translateY(30px); opacity: .6 } }
+  .nav-item, .tabbar a { min-height: 44px; }
 }
 @media (max-width: 620px) {
-  .grid-4, .grid-3, .grid-2 { grid-template-columns: minmax(0, 1fr); }
   .pb-balance b { font-size: 38px; }
   .passbook { padding: 18px; }
   .items { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .item .desc { min-height: auto; }
   .card-pad { padding: 15px; }
   .card-body { padding: 15px; }
-  .content { padding: 12px 12px 90px; }
-  .topbar .sub { display: none; }
+  .content { padding: 12px 12px 92px; }
 }
 
 /* 学生端底部导航 */
@@ -532,4 +559,9 @@ table.tbl tbody tr:hover { background: #fcf9f3; }
   body.role-student .tabbar { display: flex; }
   body.role-student .sidebar { display: none; }
   body.role-student .hamburger { display: none; }
+}
+/* 手机端教师 / 管理员底部快捷栏，复用学生端 tabbar 组件 */
+@media (max-width: 760px) {
+  body.role-teacher .tabbar, body.role-admin .tabbar { display: flex; }
+  .quickbar a { min-height: 46px; }
 }

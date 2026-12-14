@@ -164,6 +164,8 @@ async function ensureSchema(env) {
   const ddl = [
     "ALTER TABLE students ADD COLUMN must_change INTEGER NOT NULL DEFAULT 0",
     "CREATE TABLE IF NOT EXISTS idempotency (key TEXT PRIMARY KEY, created_at INTEGER NOT NULL DEFAULT (unixepoch()))",
+    // 年级主任负责的年级；空/NULL 表示普通教师。用 TRIM 比较，避免填写时多打空格导致不匹配。
+    "ALTER TABLE users ADD COLUMN grade_scope TEXT",
   ];
   for (const sql of ddl) {
     try { await env.DB.prepare(sql).run(); } catch { /* 列/表已存在 */ }
@@ -201,12 +203,13 @@ async function auth(env, request) {
     return { role: "student", id: st.id, studentId: st.id, classId: st.class_id, name: st.name,
       mustChange: !!st.must_change, token };
   }
-  const u = await env.DB.prepare("SELECT id, name, username, role FROM users WHERE id = ?").bind(row.user_id).first();
+  const u = await env.DB.prepare("SELECT id, name, username, role, grade_scope FROM users WHERE id = ?").bind(row.user_id).first();
   if (!u) return null;
   // ADMIN_USERNAME 是应急指定管理员；与登录返回值保持一致，避免出现「界面显示管理员却处处 403」
   const isAdmin = u.role === "admin"
     || (env.ADMIN_USERNAME && String(u.username).toLowerCase() === String(env.ADMIN_USERNAME).trim().toLowerCase());
-  return { role: isAdmin ? "admin" : "teacher", id: u.id, name: u.name, username: u.username, token };
+  return { role: isAdmin ? "admin" : "teacher", id: u.id, name: u.name, username: u.username,
+    gradeScope: normGrade(u.grade_scope), token };
 }
 function requireTeacher(sess) {
   if (!sess || sess.role === "student") forbidden("仅教师可使用此功能");
@@ -223,19 +226,28 @@ function requirePasswordChanged(sess) {
 }
 
 /* ---------------- 班级权限 ---------------- */
+// 年级名归一化：去掉首尾与中间空白，避免「三年级 」与「三 年级」被当成两个年级
+function normGrade(v) { return String(v === null || v === undefined ? "" : v).replace(/\s+/g, ""); }
+function gradeMatch(a, b) { const x = normGrade(a); return !!x && x === normGrade(b); }
+
 async function getClass(env, id) {
   const cls = await env.DB.prepare("SELECT * FROM classes WHERE id = ?").bind(id).first();
   if (!cls) notFound("班级不存在");
   return cls;
 }
+// 教师可管理：自己创建的班级，或（被设为年级主任时）负责年级下的所有班级
+function canManageClass(sess, cls) {
+  if (sess.role === "admin") return true;
+  if (cls.owner_id === sess.id) return true;
+  return !!sess.gradeScope && gradeMatch(cls.grade, sess.gradeScope);
+}
 async function classAccess(env, sess, classId) {
   const cls = await getClass(env, classId);
-  if (sess.role === "admin") return cls;
   if (sess.role === "student") {
     if (cls.id !== sess.classId) forbidden("只能访问自己所在的班级");
     return cls;
   }
-  if (cls.owner_id !== sess.id) forbidden("只能管理自己创建的班级");
+  if (!canManageClass(sess, cls)) forbidden("只能管理自己或所负责年级的班级");
   return cls;
 }
 async function assertClassOwner(env, sess, classId) {
@@ -243,7 +255,7 @@ async function assertClassOwner(env, sess, classId) {
   // 若只比较 owner_id === sess.id，学生 id 恰好等于班主任 id 时会被误判为班级所有者。
   requireTeacher(sess);
   const cls = await getClass(env, classId);
-  if (sess.role !== "admin" && cls.owner_id !== sess.id) forbidden("只有班主任可以修改该班级");
+  if (!canManageClass(sess, cls)) forbidden("只有班主任或本年级主任可以修改该班级");
   return cls;
 }
 
@@ -379,7 +391,8 @@ export async function onRequest(context) {
           || (env.ADMIN_USERNAME && String(u.username).toLowerCase() === String(env.ADMIN_USERNAME).trim().toLowerCase());
         return ok({
           token,
-          user: { id: u.id, username: u.username, name: u.name, role: isAdmin ? "admin" : "teacher", school: u.school || "" },
+          user: { id: u.id, username: u.username, name: u.name, role: isAdmin ? "admin" : "teacher",
+            school: u.school || "", grade_scope: normGrade(u.grade_scope) },
         }, "登录成功");
       }
 
@@ -439,8 +452,8 @@ export async function onRequest(context) {
           rank: rank ? rank.r : 1, must_change: st.must_change ? 1 : 0,
         });
       }
-      const u = await env.DB.prepare("SELECT id, username, name, role, school, created_at FROM users WHERE id = ?").bind(sess.id).first();
-      return ok({ role: sess.role, profile: u });
+      const u = await env.DB.prepare("SELECT id, username, name, role, school, created_at, grade_scope FROM users WHERE id = ?").bind(sess.id).first();
+      return ok({ role: sess.role, grade_scope: sess.gradeScope || "", profile: u });
     }
 
     if (path === "me/password" && method === "POST") {
@@ -476,21 +489,13 @@ export async function onRequest(context) {
     /* ===================== 班级 ===================== */
     if (path === "classes" && method === "GET") {
       if (sess.role === "student") forbidden("学生账号无需查看班级列表");
-      const rows = sess.role === "admin"
-        ? (await env.DB.prepare(
-            `SELECT c.*, u.name AS owner_name,
+      const base = `SELECT c.*, u.name AS owner_name,
                (SELECT COUNT(*) FROM students s WHERE s.class_id = c.id) AS student_count,
                (SELECT COALESCE(SUM(s.balance), 0) FROM students s WHERE s.class_id = c.id) AS total_balance
-             FROM classes c LEFT JOIN users u ON u.id = c.owner_id ORDER BY c.id DESC`
-          ).all()).results
-        : (await env.DB.prepare(
-            `SELECT c.*, u.name AS owner_name,
-               (SELECT COUNT(*) FROM students s WHERE s.class_id = c.id) AS student_count,
-               (SELECT COALESCE(SUM(s.balance), 0) FROM students s WHERE s.class_id = c.id) AS total_balance
-             FROM classes c LEFT JOIN users u ON u.id = c.owner_id
-             WHERE c.owner_id = ? ORDER BY c.id DESC`
-          ).bind(sess.id).all()).results;
-      return ok(rows);
+             FROM classes c LEFT JOIN users u ON u.id = c.owner_id ORDER BY c.id DESC`;
+      // 列表与操作权限用同一个 canManageClass 判定，避免「看得见却点不动」或反之
+      const all = (await env.DB.prepare(base).all()).results;
+      return ok(sess.role === "admin" ? all : all.filter((c) => canManageClass(sess, c)));
     }
 
     if (path === "classes" && method === "POST") {
@@ -1134,11 +1139,18 @@ export async function onRequest(context) {
       return ok(await classReport(env, cls, month));
     }
 
+    /* ===================== 年级主任 ===================== */
+    if (path === "grade/overview" && method === "GET") {
+      requireTeacher(sess);
+      if (!sess.gradeScope) forbidden("当前账号未被指定为年级主任");
+      return ok(await gradeStats(env, sess.gradeScope));
+    }
+
     /* ===================== 管理员 ===================== */
     if (path === "admin/users" && method === "GET") {
       requireAdmin(sess);
       const rows = (await env.DB.prepare(
-        `SELECT u.id, u.username, u.name, u.school, u.created_at,
+        `SELECT u.id, u.username, u.name, u.school, u.created_at, u.grade_scope,
            CASE WHEN u.role = 'admin' OR u.username = ? THEN 'admin' ELSE 'teacher' END AS role,
            (SELECT COUNT(*) FROM classes c WHERE c.owner_id = u.id) AS class_count,
            (SELECT COUNT(*) FROM students s WHERE s.class_id IN (SELECT id FROM classes c WHERE c.owner_id = u.id)) AS student_count
@@ -1160,6 +1172,24 @@ export async function onRequest(context) {
       await env.DB.prepare("UPDATE users SET role = ? WHERE id = ?").bind(role, uid).run();
       await audit(env, sess, "admin.role", "user:" + uid, role, ip);
       return ok({}, role === "admin" ? "已设为学校管理员" : "已取消管理员权限");
+    }
+
+    // 设置 / 取消年级主任：grade 为空表示取消，非空时必须已存在该年级的班级
+    if (seg[0] === "admin" && seg[1] === "users" && seg[2] && seg[3] === "grade" && method === "POST") {
+      requireAdmin(sess);
+      const uid = int(seg[2], 1, 1e9, "用户 ID");
+      const body = await readJson(request);
+      const grade = normGrade(text(body.grade, 20));
+      const target = await env.DB.prepare("SELECT id, role FROM users WHERE id = ?").bind(uid).first();
+      if (!target) notFound("用户不存在");
+      if (target.role === "admin") bad("学校管理员已可查看全校班级，无需再设为年级主任");
+      if (grade) {
+        const gs = (await env.DB.prepare("SELECT DISTINCT grade FROM classes").all()).results;
+        if (!gs.some((g) => gradeMatch(g.grade, grade))) bad("该年级下还没有班级，请先创建班级并填写年级");
+      }
+      await env.DB.prepare("UPDATE users SET grade_scope = ? WHERE id = ?").bind(grade || null, uid).run();
+      await audit(env, sess, "admin.grade", "user:" + uid, grade ? `设为 ${grade} 年级主任` : "取消年级主任", ip);
+      return ok({}, grade ? `已设为 ${grade} 年级主任` : "已取消年级主任");
     }
 
     if (path === "admin/audit" && method === "GET") {
@@ -1238,6 +1268,26 @@ async function classStats(env, cls) {
     today_in: today.in_sum, today_out: today.out_sum, today_count: today.cnt,
     month_in: month.in_sum, month_out: month.out_sum, month_count: month.cnt,
     pending: pending.n, top, recent, categories: cats, daily: days, ym,
+  };
+}
+
+// 年级主任视角的本年级统计；与 canManageClass 用同一套年级归一化规则
+async function gradeStats(env, grade) {
+  const { ym } = bjParts();
+  const all = (await env.DB.prepare(
+    `SELECT c.id, c.name, c.grade, u.name AS owner_name,
+       (SELECT COUNT(*) FROM students s WHERE s.class_id = c.id) AS students,
+       (SELECT COALESCE(SUM(s.balance), 0) FROM students s WHERE s.class_id = c.id) AS total_balance,
+       (SELECT COUNT(*) FROM transactions t WHERE t.class_id = c.id AND t.ym = ?) AS month_count,
+       (SELECT COUNT(*) FROM redemptions r WHERE r.class_id = c.id AND r.status = 'pending') AS pending
+     FROM classes c LEFT JOIN users u ON u.id = c.owner_id ORDER BY c.id`
+  ).bind(ym).all()).results;
+  const list = all.filter((c) => gradeMatch(c.grade, grade));
+  const sum = (k) => list.reduce((s, c) => s + Number(c[k] || 0), 0);
+  return {
+    grade, ym, classes: list.length, students: sum("students"),
+    total_balance: sum("total_balance"), month_count: sum("month_count"),
+    pending: sum("pending"), class_list: list,
   };
 }
 

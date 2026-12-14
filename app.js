@@ -20,6 +20,7 @@
       if (location.hash !== "#/me") location.hash = "#/me";
     }
     if (S.role === "student" && STUDENT_VIEWS.indexOf(view) === -1) view = "home";
+    if (view === "grade" && !S.gradeScope) view = "home";
     if (!D.resolveView(view)) view = "home";
     // 学生选课时无需班级，其余页面若没有班级，视图内部会给出引导
     D.renderPage(view);
@@ -49,6 +50,7 @@
 
     S.me = me;
     S.role = me.role;
+    S.gradeScope = me.role === "student" ? "" : (me.grade_scope || "");
     S.mustChange = me.role === "student" && !!me.must_change;
 
     if (me.role !== "student") {
