@@ -1,9 +1,10 @@
 /* =============================================================
    德育银行 · 登录页动画层（叠加在真实插画上）
-   - 荷花花瓣：环形蒙版复制同一张图，绕花心极轻摆动 + 暖光呼吸
-   - 喷泉：原图水柱位置叠加涌动水柱 + 涟漪扩散
+   - 荷花花瓣：环形蒙版复制同一张图，绕花心摆动 + 开合呼吸
+   - 喷泉：原图水柱位置叠加涌动水柱 + 涟漪 + 水雾
    - 蝴蝶：原图氛围中飞舞（翅膀扇动）
    - 动车：原图抠出的真实列车，沿铁轨驶入 → 停靠 → 驶出
+   - 飘落花瓣 / 水面流光 / 光点闪烁
    纯 CSS，无 JS；坐标全部按原图 1920x1080 的百分比定位
    ============================================================= */
 
@@ -16,24 +17,24 @@
       rgba(0,0,0,0) 0 54%, #000 71% 90%, rgba(0,0,0,0) 100%);
   mask-image: radial-gradient(ellipse 28% 33% at 29.17% 39.81%,
       rgba(0,0,0,0) 0 54%, #000 71% 90%, rgba(0,0,0,0) 100%);
-  animation: petal-sway 11s ease-in-out infinite;
+  animation: petal-sway 6.5s ease-in-out infinite;
   will-change: transform;
 }
 @keyframes petal-sway {
-  0%, 100% { transform: rotate(-0.32deg) scale(1.002); }
-  50%      { transform: rotate(0.42deg) scale(1.009); }
+  0%, 100% { transform: rotate(-0.8deg) scale(1.006); }
+  50%      { transform: rotate(1deg) scale(1.052); }
 }
 
 /* ---------- 荷花暖光呼吸 ---------- */
 .fx-glow {
   position: absolute; inset: 0;
   background: radial-gradient(ellipse 26% 30% at 29.5% 39.5%,
-      rgba(255, 243, 208, .46), rgba(255, 243, 208, .12) 46%, rgba(255, 243, 208, 0) 72%);
+      rgba(255, 243, 208, .5), rgba(255, 243, 208, .14) 46%, rgba(255, 243, 208, 0) 72%);
   mix-blend-mode: screen;
-  animation: glow-breathe 7.5s ease-in-out infinite;
+  animation: glow-breathe 5.5s ease-in-out infinite;
 }
 @keyframes glow-breathe {
-  0%, 100% { opacity: .62; }
+  0%, 100% { opacity: .5; }
   50%      { opacity: 1; }
 }
 
@@ -41,114 +42,184 @@
 .jet {
   position: absolute; pointer-events: none;
   background: linear-gradient(to top,
-      rgba(255, 255, 255, .96), rgba(255, 255, 255, .6) 52%, rgba(255, 255, 255, 0) 100%);
+      rgba(255, 255, 255, .98), rgba(255, 255, 255, .66) 52%, rgba(255, 255, 255, 0) 100%);
   border-radius: 48% 48% 26% 26% / 60% 60% 14% 14%;
-  filter: blur(.5px);
+  filter: drop-shadow(0 0 4px rgba(255, 255, 255, .65));
   mix-blend-mode: screen;
   transform-origin: 50% 100%;
-  animation: jet-pulse 1.5s ease-in-out infinite;
-  opacity: .85;
+  animation: jet-pulse 1.2s ease-in-out infinite;
+  opacity: .9;
 }
-.jt1 { left: 30.47%; bottom: 44.9%; width: 1.67%; height: 4.63%; }
-.jt2 { left: 32.81%; bottom: 43.8%; width: 1.56%; height: 4.63%; animation-duration: 1.68s; animation-delay: .32s; }
-.jt3 { left: 34.87%; bottom: 42.87%; width: 2.86%; height: 9.26%; animation-delay: .08s; }
-.jt4 { left: 38.49%; bottom: 46.1%; width: .89%; height: 3.43%; animation-duration: 1.82s; animation-delay: .58s; }
+.jt1 { left: 30.47%; bottom: 44.9%; width: 1.9%; height: 5.8%; }
+.jt2 { left: 32.81%; bottom: 43.8%; width: 1.8%; height: 5.8%; animation-duration: 1.35s; animation-delay: .28s; }
+.jt3 { left: 34.87%; bottom: 42.87%; width: 3.1%; height: 11%; animation-delay: .06s; }
+.jt4 { left: 38.49%; bottom: 46.1%; width: 1.15%; height: 4.4%; animation-duration: 1.5s; animation-delay: .52s; }
 @keyframes jet-pulse {
-  0%, 100% { transform: scaleY(.76) scaleX(.92); opacity: .6; }
-  50%      { transform: scaleY(1.12) scaleX(1.06); opacity: 1; }
+  0%, 100% { transform: scaleY(.55) scaleX(.86); opacity: .55; }
+  50%      { transform: scaleY(1.22) scaleX(1.12); opacity: 1; }
+}
+
+/* 池面水雾 */
+.fx-mist {
+  position: absolute; left: 28.4%; top: 49%; width: 14%; height: 11%;
+  background: radial-gradient(ellipse at 50% 60%, rgba(255, 255, 255, .58), rgba(255, 255, 255, 0) 70%);
+  mix-blend-mode: screen;
+  animation: mist-breathe 3.2s ease-in-out infinite;
+}
+@keyframes mist-breathe {
+  0%, 100% { opacity: .35; transform: scale(.93); }
+  50%      { opacity: .85; transform: scale(1.07); }
 }
 
 /* 池面涟漪 */
 .ripple {
   position: absolute; pointer-events: none;
-  border: 1px solid rgba(255, 255, 255, .8);
+  border: 1.5px solid rgba(255, 255, 255, .88);
   border-radius: 50%;
   opacity: 0;
-  animation: ripple-out 2.8s ease-out infinite;
+  animation: ripple-out 2.4s ease-out infinite;
 }
-.rp1 { left: 30.2%; top: 55.5%; width: 3.2%; height: 1.2%; }
-.rp2 { left: 33.2%; top: 56.2%; width: 2.8%; height: 1.1%; animation-delay: .9s; }
-.rp3 { left: 35.4%; top: 57.0%; width: 4.2%; height: 1.5%; animation-delay: .45s; }
-.rp4 { left: 38.3%; top: 54.4%; width: 2.6%; height: 1.0%; animation-delay: 1.5s; }
+.rp1 { left: 30.2%; top: 55.5%; width: 3.4%; height: 1.3%; }
+.rp2 { left: 33.2%; top: 56.2%; width: 3.0%; height: 1.15%; animation-delay: .8s; }
+.rp3 { left: 35.4%; top: 57.0%; width: 4.6%; height: 1.6%; animation-delay: .4s; }
+.rp4 { left: 38.3%; top: 54.4%; width: 2.8%; height: 1.05%; animation-delay: 1.3s; }
 @keyframes ripple-out {
-  0%   { transform: scale(.25); opacity: .85; }
+  0%   { transform: scale(.25); opacity: .95; }
   70%  { opacity: .3; }
-  100% { transform: scale(1.75); opacity: 0; }
+  100% { transform: scale(2.1); opacity: 0; }
 }
 
 /* ---------- 蝴蝶飞舞 ---------- */
 .bfly {
-  position: absolute; width: 2.3%; height: auto;
-  opacity: .92;
+  position: absolute; width: 2.9%; height: auto;
+  opacity: .95;
   filter: drop-shadow(0 2px 3px rgba(20, 70, 60, .18));
 }
 .bfly .wl, .bfly .wr { transform-box: view-box; transform-origin: 22px 16px; }
-.bfly .wl { animation: wing-flap .3s ease-in-out infinite alternate; }
-.bfly .wr { animation: wing-flap .3s ease-in-out infinite alternate; }
+.bfly .wl { animation: wing-flap .26s ease-in-out infinite alternate; }
+.bfly .wr { animation: wing-flap .26s ease-in-out infinite alternate; }
 @keyframes wing-flap {
   from { transform: scaleX(1); }
-  to   { transform: scaleX(.3); }
+  to   { transform: scaleX(.22); }
 }
-.bfly path { fill: rgba(255, 250, 240, .96); stroke: rgba(216, 178, 124, .8); stroke-width: 1; }
+.bfly path { fill: rgba(255, 250, 240, .97); stroke: rgba(216, 178, 124, .85); stroke-width: 1; }
 .bfly .bb, .bfly .ant { fill: none; stroke: rgba(122, 98, 66, .85); stroke-width: 1.6; stroke-linecap: round; }
 
-.bf1 { left: 5%; top: 9%; animation: fly1 19s ease-in-out infinite; }
-.bf2 { left: 23%; top: 7%; animation: fly2 23s ease-in-out infinite -6s; }
-.bf3 { left: 48.5%; top: 29%; animation: fly3 21s ease-in-out infinite -11s; }
-.bf4 { left: 6%; top: 57%; animation: fly4 26s ease-in-out infinite -4s; }
+.bf1 { left: 5%; top: 9%; animation: fly1 12s ease-in-out infinite; }
+.bf2 { left: 23%; top: 7%; animation: fly2 15s ease-in-out infinite -5s; }
+.bf3 { left: 48.5%; top: 29%; animation: fly3 13s ease-in-out infinite -9s; }
+.bf4 { left: 6%; top: 57%; animation: fly4 16s ease-in-out infinite -3s; }
 @keyframes fly1 {
-  0%, 100% { left: 5%; top: 9%; transform: rotate(-12deg); }
-  30%      { left: 15%; top: 5.5%; transform: rotate(8deg); }
-  60%      { left: 12.5%; top: 19%; transform: rotate(-8deg); }
-  82%      { left: 5.5%; top: 16%; transform: rotate(-14deg); }
+  0%, 100% { left: 5%; top: 9%; transform: rotate(-14deg); }
+  28%      { left: 17%; top: 5%; transform: rotate(10deg); }
+  56%      { left: 13%; top: 21%; transform: rotate(-8deg); }
+  80%      { left: 5%; top: 17%; transform: rotate(-16deg); }
 }
 @keyframes fly2 {
   0%, 100% { left: 23%; top: 7%; transform: rotate(4deg); }
-  35%      { left: 32%; top: 11.5%; transform: rotate(12deg); }
-  62%      { left: 27%; top: 17%; transform: rotate(-6deg); }
-  86%      { left: 21.5%; top: 13%; transform: rotate(2deg); }
+  32%      { left: 34%; top: 12%; transform: rotate(14deg); }
+  60%      { left: 27%; top: 20%; transform: rotate(-8deg); }
+  84%      { left: 20%; top: 13%; transform: rotate(2deg); }
 }
 @keyframes fly3 {
   0%, 100% { left: 48.5%; top: 29%; transform: rotate(6deg); }
-  32%      { left: 45%; top: 21.5%; transform: rotate(-10deg); }
-  64%      { left: 50%; top: 18%; transform: rotate(8deg); }
+  30%      { left: 43.5%; top: 19%; transform: rotate(-12deg); }
+  62%      { left: 51%; top: 16%; transform: rotate(10deg); }
 }
 @keyframes fly4 {
   0%, 100% { left: 6%; top: 57%; transform: rotate(-8deg); }
-  40%      { left: 14%; top: 62%; transform: rotate(10deg); }
-  72%      { left: 10%; top: 69%; transform: rotate(-4deg); }
+  38%      { left: 16%; top: 63%; transform: rotate(12deg); }
+  70%      { left: 10%; top: 71%; transform: rotate(-4deg); }
+}
+
+/* ---------- 飘落花瓣 ---------- */
+.fall {
+  position: absolute; top: -8%; left: var(--x, 10%);
+  width: 1.2%; aspect-ratio: 1.7 / 1;
+  background: linear-gradient(135deg, #fffdf8 10%, #fbdcd6 90%);
+  border-radius: 68% 12% 66% 14%;
+  opacity: 0;
+  filter: drop-shadow(0 1px 1px rgba(120, 70, 60, .18));
+  animation: fall-fly var(--dur, 12s) linear infinite;
+  animation-delay: var(--d, 0s);
+  will-change: top, left, transform, opacity;
+}
+.f1 { --x: 5%;  --sway: 7%;  --dur: 12s;   --d: -1s; }
+.f2 { --x: 19%; --sway: -6%; --dur: 14s;   --d: -5s;  --r0: 40deg; }
+.f3 { --x: 30%; --sway: 5%;  --dur: 10.5s; --d: -8s;  --r0: -30deg; }
+.f4 { --x: 9%;  --sway: -4%; --dur: 15s;   --d: -3s;  --r0: 70deg; }
+.f5 { --x: 38%; --sway: 6%;  --dur: 13s;   --d: -10s; --r0: -60deg; }
+@keyframes fall-fly {
+  0%   { top: -8%; left: var(--x, 10%); transform: translateX(0) rotate(var(--r0, 0deg)); opacity: 0; }
+  6%   { opacity: .95; }
+  35%  { transform: translateX(calc(var(--sway, 5%) * .55)) rotate(calc(var(--r0, 0deg) + 150deg)); }
+  50%  { opacity: .9; }
+  70%  { transform: translateX(calc(var(--sway, 5%) * .9)) rotate(calc(var(--r0, 0deg) + 300deg)); }
+  90%  { opacity: .55; }
+  100% { top: 98%; left: calc(var(--x, 10%) + var(--sway, 5%)); transform: translateX(0) rotate(calc(var(--r0, 0deg) + 520deg)); opacity: 0; }
+}
+
+/* ---------- 水面流光 ---------- */
+.fx-water {
+  position: absolute; left: 11%; top: 59%; width: 31%; height: 38%;
+  background: linear-gradient(112deg, rgba(255, 255, 255, 0) 34%, rgba(255, 255, 255, .5) 47%,
+      rgba(255, 255, 255, .95) 50%, rgba(255, 255, 255, .5) 53%, rgba(255, 255, 255, 0) 66%) 0 0 / 240% 100%;
+  mix-blend-mode: screen;
+  -webkit-mask-image: radial-gradient(ellipse 46% 44% at 50% 52%, #000 25%, rgba(0, 0, 0, 0) 72%);
+  mask-image: radial-gradient(ellipse 46% 44% at 50% 52%, #000 25%, rgba(0, 0, 0, 0) 72%);
+  animation: water-sweep 6.5s linear infinite;
+  opacity: .6;
+}
+@keyframes water-sweep {
+  from { background-position: 135% 0; }
+  to   { background-position: -135% 0; }
+}
+
+/* ---------- 光点闪烁 ---------- */
+.spk {
+  position: absolute; width: .55%; aspect-ratio: 1; border-radius: 50%;
+  background: #fff8e2; box-shadow: 0 0 10px 3px rgba(255, 243, 208, .85);
+  opacity: 0;
+  animation: twinkle 2.8s ease-in-out infinite;
+}
+.s1 { left: 23%;   top: 20%; }
+.s2 { left: 33.5%; top: 11%; animation-delay: .6s; }
+.s3 { left: 11%;   top: 31%; animation-delay: 1.2s; }
+.s4 { left: 42%;   top: 36%; animation-delay: 1.8s; }
+.s5 { left: 17%;   top: 55%; animation-delay: .3s; }
+.s6 { left: 38%;   top: 9%;  animation-delay: 2.1s; }
+@keyframes twinkle {
+  0%, 100% { opacity: 0; transform: scale(.35); }
+  50%      { opacity: 1; transform: scale(1.25); }
 }
 
 /* ---------- 动车：驶入 → 停靠 → 驶出 ---------- */
 .fx-train {
   position: absolute;
   left: 11.458%; top: 55.74%; width: 37.865%;   /* 原图车体包围盒 (220,602)-(947,830) */
-  animation: train-cycle 13s linear infinite;
+  animation: train-cycle 9s linear infinite;
   will-change: transform, opacity;
 }
 .fx-train img { display: block; width: 100%; height: auto; user-select: none; -webkit-user-drag: none; }
 @keyframes train-cycle {
   0%   { transform: translate(36%, -31%); opacity: 0; }
-  3%   { opacity: 1; }
-  20%  { transform: translate(0%, 0%); opacity: 1; }
-  64%  { transform: translate(0%, 0%); opacity: 1; }
-  70%  { transform: translate(-6%, 5%); opacity: 1; }
-  88%  { transform: translate(-135%, 132%); opacity: 0; }
+  1.5% { transform: translate(36%, -31%); opacity: 1; }
+  13%  { transform: translate(0%, 0%); opacity: 1; }
+  50%  { transform: translate(0%, 0%); opacity: 1; }
+  54%  { transform: translate(-6%, 5.5%); opacity: 1; }
+  84%  { transform: translate(-135%, 132%); opacity: 0; }
+  94%  { transform: translate(-135%, 132%); opacity: 0; }
   100% { transform: translate(36%, -31%); opacity: 0; }
 }
 
-/* ---------- 减少动态效果 ---------- */
+/* ---------- 减少动态效果：不完全关闭，保留核心动画，只去掉整屏呼吸与部分装饰 ---------- */
 @media (prefers-reduced-motion: reduce) {
-  .lhero-stage, .fx-petals, .fx-glow, .jet, .ripple,
-  .bfly, .bfly .wl, .bfly .wr, .fx-train {
-    animation: none !important;
-  }
-  .fx-train { transform: none; opacity: 1; }
-  .ripple { display: none; }
+  .lhero-stage { animation: none; }
+  .f4, .f5, .s3, .s5 { display: none; }
 }
 
-/* ---------- 手机端：动画保留但更轻 ---------- */
+/* ---------- 手机端 ---------- */
 @media (max-width: 640px) {
-  .bf4 { display: none; }
   .jet { filter: none; }
+  .fx-train { /* 手机端加速循环，尽快看到驶入驶出 */ animation-duration: 8s; }
 }
