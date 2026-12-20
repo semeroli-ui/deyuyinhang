@@ -503,15 +503,26 @@ table.tbl tbody tr:hover { background: #fcf9f3; }
 /* 平板竖屏 / 手机 ≤860px：抽屉侧栏 + 底部栏 + 两列 */
 @media (max-width: 860px) {
   :root { --sidebar: 260px; --topbar-h: 96px; }
+  /* 抽屉：整块可滚动（不再只让中间导航区滚），底边收在底部快捷栏上方，
+     保证「学校管理」分组、账号信息、修改密码、退出登录都滑得到、点得到 */
   .sidebar {
-    position: fixed; left: 0; top: var(--topbar-h); bottom: 0; height: auto; z-index: 60;
+    position: fixed; left: 0; top: var(--topbar-h);
+    bottom: calc(61px + env(safe-area-inset-bottom)); height: auto; z-index: 60;
+    overflow-y: auto; overflow-x: hidden;
+    overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+    padding: 16px 14px 12px;
     transform: translateX(-102%); transition: transform .24s cubic-bezier(.4,0,.2,1);
     box-shadow: 0 0 60px rgba(0,0,0,.3);
   }
   .sidebar.open { transform: none; }
+  /* 抽屉内导航不再单独滚动，跟着整块抽屉一起滑；账号区沉底且不参与压缩 */
+  .sidebar .nav { flex: none; overflow: visible; padding-bottom: 4px; }
+  .sidebar .side-foot { flex: none; margin-top: auto; }
+  .sidebar .side-foot .who { min-height: 38px; display: flex; flex-direction: column; justify-content: center; }
   /* 遮罩与抽屉都从顶栏下方开始，顶栏始终可见可点；遮罩挂在 .app 内保证层级正确 */
   .scrim {
-    position: fixed; top: var(--topbar-h); left: 0; right: 0; bottom: 0;
+    position: fixed; top: var(--topbar-h); left: 0; right: 0;
+    bottom: calc(61px + env(safe-area-inset-bottom));
     background: rgba(15,25,22,.4); z-index: 55;
   }
   /* 顶栏压在抽屉/遮罩之上；两行布局：第一行 汉堡 + 完整标题，第二行 班级/月份/打印等工具 */
