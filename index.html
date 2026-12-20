@@ -13,16 +13,26 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="manifest" href="site.webmanifest">
 <link rel="stylesheet" href="landing.css?v=20261220c">
-<link rel="stylesheet" href="login-scene.css?v=20261220c">
+<link rel="stylesheet" href="login-scene.css?v=20261220d">
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <linearGradient id="bfw" x1="0" y1="0" x2="0.35" y2="1">
+      <stop offset="0" stop-color="#fffefb"/><stop offset="0.5" stop-color="#fff4ec"/><stop offset="1" stop-color="#f4c3b8"/>
+    </linearGradient>
+    <linearGradient id="bfw2" x1="0.2" y1="1" x2="0.8" y2="0">
+      <stop offset="0" stop-color="#f6cdc4"/><stop offset="0.55" stop-color="#fff3ea"/><stop offset="1" stop-color="#fffcfa"/>
+    </linearGradient>
+  </defs>
+</svg>
 
 <!-- ============ 首屏：真实插画底图 + 分层动画 + 登录卡 ============ -->
 <section class="lhero" id="top">
   <div class="lhero-stage">
     <img class="lhero-bg" src="images/login-bg.jpg" alt="德育银行登录页插画：荷花、城市与高铁" fetchpriority="high">
     <div class="fx-layer" aria-hidden="true">
-      <!-- 外圈花瓣轻摆（同图环形蒙版副本） -->
+      <!-- 外层荷花瓣轻摆（仅蒙版覆盖纯花瓣区，避开建筑与铁轨） -->
       <div class="fx-petals"></div>
       <!-- 暖光呼吸 -->
       <div class="fx-glow"></div>
@@ -34,38 +44,62 @@
       <div class="fx-mist"></div>
       <i class="ripple rp1"></i><i class="ripple rp2"></i><i class="ripple rp3"></i><i class="ripple rp4"></i>
 
-      <!-- 蝴蝶：在原图氛围里飞舞 -->
-      <svg class="bfly bf1" viewBox="0 0 44 32">
-        <g class="wl"><path d="M22 16C17 3 4 0 2 9c-2 7 9 11 20 7Z"/></g>
-        <g class="wr"><path d="M22 16c5-13 18-16 20-7 2 7-9 11-20 7Z"/></g>
-        <path class="bb" d="M22 10v14"/>
-        <path class="ant" d="M22 10c-3-4-6-5-8-6M22 10c3-4 6-5 8-6"/>
+      <!-- 蝴蝶：8 只，渐变翅膀 + 扇翅 + 各自飞行轨迹 -->
+      <svg class="bfly bf1" viewBox="0 0 64 52">
+        <g class="wl"><path class="fw" d="M31 24C25 9 12 2 5 8 0 13 3 24 14 27c6 1.5 12 1 17-3Z"/><path class="hw" d="M31 27c-6 2-16 5-18 13-1 6 8 8 14 2 2.5-3 4-9 4-15Z"/></g>
+        <g class="wr"><path class="fw" d="M33 24c6-15 19-22 26-16 5 5 2 16-9 19-6 1.5-12 1-17-3Z"/><path class="hw" d="M33 27c6 2 16 5 18 13 1 6-8 8-14 2-2.5-3-4-9-4-15Z"/></g>
+        <path class="bd" d="M32 15c2.4 0 3.4 4 3.6 11 .2 7-.6 13-3.6 16-3-3-3.8-9-3.6-16 .2-7 1.2-11 3.6-11Z"/>
+        <path class="ant" d="M31 15c-2.5-5-6-8-10-9M33 15c2.5-5 6-8 10-9"/>
       </svg>
-      <svg class="bfly bf2" viewBox="0 0 44 32">
-        <g class="wl"><path d="M22 16C17 3 4 0 2 9c-2 7 9 11 20 7Z"/></g>
-        <g class="wr"><path d="M22 16c5-13 18-16 20-7 2 7-9 11-20 7Z"/></g>
-        <path class="bb" d="M22 10v14"/>
-        <path class="ant" d="M22 10c-3-4-6-5-8-6M22 10c3-4 6-5 8-6"/>
+      <svg class="bfly bf2" viewBox="0 0 64 52">
+        <g class="wl"><path class="fw" d="M31 24C25 9 12 2 5 8 0 13 3 24 14 27c6 1.5 12 1 17-3Z"/><path class="hw" d="M31 27c-6 2-16 5-18 13-1 6 8 8 14 2 2.5-3 4-9 4-15Z"/></g>
+        <g class="wr"><path class="fw" d="M33 24c6-15 19-22 26-16 5 5 2 16-9 19-6 1.5-12 1-17-3Z"/><path class="hw" d="M33 27c6 2 16 5 18 13 1 6-8 8-14 2-2.5-3-4-9-4-15Z"/></g>
+        <path class="bd" d="M32 15c2.4 0 3.4 4 3.6 11 .2 7-.6 13-3.6 16-3-3-3.8-9-3.6-16 .2-7 1.2-11 3.6-11Z"/>
+        <path class="ant" d="M31 15c-2.5-5-6-8-10-9M33 15c2.5-5 6-8 10-9"/>
       </svg>
-      <svg class="bfly bf3" viewBox="0 0 44 32">
-        <g class="wl"><path d="M22 16C17 3 4 0 2 9c-2 7 9 11 20 7Z"/></g>
-        <g class="wr"><path d="M22 16c5-13 18-16 20-7 2 7-9 11-20 7Z"/></g>
-        <path class="bb" d="M22 10v14"/>
-        <path class="ant" d="M22 10c-3-4-6-5-8-6M22 10c3-4 6-5 8-6"/>
+      <svg class="bfly bf3" viewBox="0 0 64 52">
+        <g class="wl"><path class="fw" d="M31 24C25 9 12 2 5 8 0 13 3 24 14 27c6 1.5 12 1 17-3Z"/><path class="hw" d="M31 27c-6 2-16 5-18 13-1 6 8 8 14 2 2.5-3 4-9 4-15Z"/></g>
+        <g class="wr"><path class="fw" d="M33 24c6-15 19-22 26-16 5 5 2 16-9 19-6 1.5-12 1-17-3Z"/><path class="hw" d="M33 27c6 2 16 5 18 13 1 6-8 8-14 2-2.5-3-4-9-4-15Z"/></g>
+        <path class="bd" d="M32 15c2.4 0 3.4 4 3.6 11 .2 7-.6 13-3.6 16-3-3-3.8-9-3.6-16 .2-7 1.2-11 3.6-11Z"/>
+        <path class="ant" d="M31 15c-2.5-5-6-8-10-9M33 15c2.5-5 6-8 10-9"/>
       </svg>
-      <svg class="bfly bf4" viewBox="0 0 44 32">
-        <g class="wl"><path d="M22 16C17 3 4 0 2 9c-2 7 9 11 20 7Z"/></g>
-        <g class="wr"><path d="M22 16c5-13 18-16 20-7 2 7-9 11-20 7Z"/></g>
-        <path class="bb" d="M22 10v14"/>
-        <path class="ant" d="M22 10c-3-4-6-5-8-6M22 10c3-4 6-5 8-6"/>
+      <svg class="bfly bf4" viewBox="0 0 64 52">
+        <g class="wl"><path class="fw" d="M31 24C25 9 12 2 5 8 0 13 3 24 14 27c6 1.5 12 1 17-3Z"/><path class="hw" d="M31 27c-6 2-16 5-18 13-1 6 8 8 14 2 2.5-3 4-9 4-15Z"/></g>
+        <g class="wr"><path class="fw" d="M33 24c6-15 19-22 26-16 5 5 2 16-9 19-6 1.5-12 1-17-3Z"/><path class="hw" d="M33 27c6 2 16 5 18 13 1 6-8 8-14 2-2.5-3-4-9-4-15Z"/></g>
+        <path class="bd" d="M32 15c2.4 0 3.4 4 3.6 11 .2 7-.6 13-3.6 16-3-3-3.8-9-3.6-16 .2-7 1.2-11 3.6-11Z"/>
+        <path class="ant" d="M31 15c-2.5-5-6-8-10-9M33 15c2.5-5 6-8 10-9"/>
+      </svg>
+      <svg class="bfly bf5" viewBox="0 0 64 52">
+        <g class="wl"><path class="fw" d="M31 24C25 9 12 2 5 8 0 13 3 24 14 27c6 1.5 12 1 17-3Z"/><path class="hw" d="M31 27c-6 2-16 5-18 13-1 6 8 8 14 2 2.5-3 4-9 4-15Z"/></g>
+        <g class="wr"><path class="fw" d="M33 24c6-15 19-22 26-16 5 5 2 16-9 19-6 1.5-12 1-17-3Z"/><path class="hw" d="M33 27c6 2 16 5 18 13 1 6-8 8-14 2-2.5-3-4-9-4-15Z"/></g>
+        <path class="bd" d="M32 15c2.4 0 3.4 4 3.6 11 .2 7-.6 13-3.6 16-3-3-3.8-9-3.6-16 .2-7 1.2-11 3.6-11Z"/>
+        <path class="ant" d="M31 15c-2.5-5-6-8-10-9M33 15c2.5-5 6-8 10-9"/>
+      </svg>
+      <svg class="bfly bf6" viewBox="0 0 64 52">
+        <g class="wl"><path class="fw" d="M31 24C25 9 12 2 5 8 0 13 3 24 14 27c6 1.5 12 1 17-3Z"/><path class="hw" d="M31 27c-6 2-16 5-18 13-1 6 8 8 14 2 2.5-3 4-9 4-15Z"/></g>
+        <g class="wr"><path class="fw" d="M33 24c6-15 19-22 26-16 5 5 2 16-9 19-6 1.5-12 1-17-3Z"/><path class="hw" d="M33 27c6 2 16 5 18 13 1 6-8 8-14 2-2.5-3-4-9-4-15Z"/></g>
+        <path class="bd" d="M32 15c2.4 0 3.4 4 3.6 11 .2 7-.6 13-3.6 16-3-3-3.8-9-3.6-16 .2-7 1.2-11 3.6-11Z"/>
+        <path class="ant" d="M31 15c-2.5-5-6-8-10-9M33 15c2.5-5 6-8 10-9"/>
+      </svg>
+      <svg class="bfly bf7" viewBox="0 0 64 52">
+        <g class="wl"><path class="fw" d="M31 24C25 9 12 2 5 8 0 13 3 24 14 27c6 1.5 12 1 17-3Z"/><path class="hw" d="M31 27c-6 2-16 5-18 13-1 6 8 8 14 2 2.5-3 4-9 4-15Z"/></g>
+        <g class="wr"><path class="fw" d="M33 24c6-15 19-22 26-16 5 5 2 16-9 19-6 1.5-12 1-17-3Z"/><path class="hw" d="M33 27c6 2 16 5 18 13 1 6-8 8-14 2-2.5-3-4-9-4-15Z"/></g>
+        <path class="bd" d="M32 15c2.4 0 3.4 4 3.6 11 .2 7-.6 13-3.6 16-3-3-3.8-9-3.6-16 .2-7 1.2-11 3.6-11Z"/>
+        <path class="ant" d="M31 15c-2.5-5-6-8-10-9M33 15c2.5-5 6-8 10-9"/>
+      </svg>
+      <svg class="bfly bf8" viewBox="0 0 64 52">
+        <g class="wl"><path class="fw" d="M31 24C25 9 12 2 5 8 0 13 3 24 14 27c6 1.5 12 1 17-3Z"/><path class="hw" d="M31 27c-6 2-16 5-18 13-1 6 8 8 14 2 2.5-3 4-9 4-15Z"/></g>
+        <g class="wr"><path class="fw" d="M33 24c6-15 19-22 26-16 5 5 2 16-9 19-6 1.5-12 1-17-3Z"/><path class="hw" d="M33 27c6 2 16 5 18 13 1 6-8 8-14 2-2.5-3-4-9-4-15Z"/></g>
+        <path class="bd" d="M32 15c2.4 0 3.4 4 3.6 11 .2 7-.6 13-3.6 16-3-3-3.8-9-3.6-16 .2-7 1.2-11 3.6-11Z"/>
+        <path class="ant" d="M31 15c-2.5-5-6-8-10-9M33 15c2.5-5 6-8 10-9"/>
       </svg>
 
       <!-- 飘落花瓣 -->
-      <i class="fall f1"></i><i class="fall f2"></i><i class="fall f3"></i><i class="fall f4"></i><i class="fall f5"></i>
+      <i class="fall f1"></i><i class="fall f2"></i><i class="fall f3"></i><i class="fall f4"></i><i class="fall f5"></i><i class="fall f6"></i><i class="fall f7"></i>
       <!-- 光点 -->
-      <i class="spk s1"></i><i class="spk s2"></i><i class="spk s3"></i><i class="spk s4"></i><i class="spk s5"></i><i class="spk s6"></i>
+      <i class="spk s1"></i><i class="spk s2"></i><i class="spk s3"></i><i class="spk s4"></i><i class="spk s5"></i><i class="spk s6"></i><i class="spk s7"></i><i class="spk s8"></i><i class="spk s9"></i><i class="spk s10"></i><i class="spk s11"></i><i class="spk s12"></i>
 
-      <!-- 动车：原图抠出的真实列车，沿铁轨驶入 / 停靠 / 驶出 -->
+      <!-- 动车：干净底图上全程循环行驶（左下驶入 → 停靠 → 驶入荷塘后方淡出） -->
       <div class="fx-train"><img src="images/train.png" alt=""></div>
     </div>
   </div>

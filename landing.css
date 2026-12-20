@@ -44,11 +44,7 @@ ul { margin: 0; padding: 0; list-style: none; }
   width: max(100vw, 177.7778vh);
   height: max(100vh, 56.25vw);
   transform: translate(-50%, -50%);
-  animation: stage-breathe 18s ease-in-out infinite alternate;
-}
-@keyframes stage-breathe {
-  from { transform: translate(-50%, -50%) scale(1); }
-  to   { transform: translate(-50%, -50%) scale(1.022); }
+  /* 不再做整屏缩放：保证建筑、铁轨、水面等底图元素完全静止 */
 }
 .lhero-bg {
   position: absolute; inset: 0; width: 100%; height: 100%;
