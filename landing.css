@@ -1,30 +1,12 @@
 /* =============================================================
    德育银行 · 落地页与登录（真实插画版）
    ============================================================= */
-:root {
-  --paper: #f6f3eb;
-  --paper-2: #efeade;
-  --card: #fffdf9;
-  --ink: #16231f;
-  --ink-2: #3a4f49;
-  --muted: #6d7c76;
-  --line: #e3dccb;
-  --line-2: #d3c9b3;
-  --brand: #16655a;
-  --brand-deep: #0c453d;
-  --gold: #c68a20;
-  --gold-soft: #f8efd8;
-  --in: #1f7a5c;
-  --out: #b4442f;
-  --font: "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
-  --serif: "Songti SC", "Noto Serif SC", "Source Han Serif SC", Georgia, serif;
-  --num: "SF Mono", "JetBrains Mono", ui-monospace, Consolas, monospace;
-}
+/* 色彩 / 字体 / 圆角 / 控件尺寸见 tokens.css（与 app.html 共用一套） */
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; }
 body {
   margin: 0; background: var(--paper); color: var(--ink);
-  font-family: var(--font); font-size: 15px; line-height: 1.7;
+  font-family: var(--font); font-size: 14px; line-height: 1.6;
   -webkit-font-smoothing: antialiased;
 }
 h1, h2, h3, p { margin: 0; }
@@ -103,8 +85,8 @@ ul { margin: 0; padding: 0; list-style: none; }
 .field { display: block; margin-bottom: 12px; }
 .field > span { display: block; font-size: 12px; color: var(--ink-2); margin-bottom: 5px; font-weight: 500; }
 .input {
-  width: 100%; height: 40px; padding: 0 12px;
-  border: 1px solid var(--line-2); border-radius: 10px; background: #fff;
+  width: 100%; height: var(--input-h); padding: 0 12px;
+  border: 1px solid var(--line-2); border-radius: var(--radius-sm); background: #fff;
   font-size: 13.5px; outline: none; transition: .15s; font-family: var(--font);
   color: var(--ink);
 }
@@ -114,42 +96,42 @@ ul { margin: 0; padding: 0; list-style: none; }
 .err { font-size: 12px; color: var(--out); min-height: 18px; margin: 2px 0 6px; }
 .switch-line { font-size: 12.5px; color: var(--muted); text-align: center; margin-top: 14px; }
 .link { color: var(--brand); font-weight: 600; font-size: 12.5px; text-decoration: underline; text-underline-offset: 3px; }
-.kind-hint { font-size: 11.5px; color: #7d8a83; line-height: 1.7; margin: -2px 0 10px; }
+.kind-hint { font-size: 12px; color: var(--muted); line-height: 1.7; margin: -2px 0 10px; }
 .auth-note {
   display: flex; align-items: center; gap: 7px; margin-top: 16px; padding-top: 13px;
-  border-top: 1px dashed var(--line); font-size: 11px; color: var(--muted);
+  border-top: 1px dashed var(--line); font-size: 11.5px; color: var(--muted);
 }
 .auth-note .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--in); flex: none; }
-.auth-copy { margin-top: 8px; font-size: 11px; color: #9aa8a1; text-align: center; }
+.auth-copy { margin-top: 8px; font-size: 11.5px; color: var(--muted); text-align: center; }
 
 /* ---------------- 导航（下方营销区块）---------------- */
 .nav {
   position: sticky; top: 0; z-index: 30;
   display: flex; align-items: center; gap: 28px;
   padding: 14px max(24px, calc((100vw - 1180px) / 2));
-  background: rgba(246, 243, 235, .86); backdrop-filter: blur(14px);
+  background: rgba(245, 242, 234, .86); backdrop-filter: blur(14px);
   border-bottom: 1px solid rgba(211, 201, 179, .55);
 }
 .logo { display: flex; align-items: center; gap: 10px; }
 .coin {
-  width: 34px; height: 34px; border-radius: 50%;
+  width: 36px; height: 36px; border-radius: 50%;
   background: radial-gradient(circle at 32% 28%, #f4d289, #c68a20 62%, #9a6a12);
   color: #4a3208; display: grid; place-items: center;
-  font-family: var(--serif); font-size: 17px; font-weight: 700;
+  font-family: var(--serif); font-size: 18px; font-weight: 700;
   box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .35);
   flex: none;
 }
 .coin.small { width: 28px; height: 28px; font-size: 14px; }
 .logo-text b { display: block; font-size: 15.5px; letter-spacing: .06em; line-height: 1.3; }
-.logo-text i { font-style: normal; font-size: 9.5px; letter-spacing: .22em; color: var(--muted); }
+.logo-text i { font-style: normal; font-size: 10.5px; letter-spacing: .18em; color: var(--muted); }
 .nav-links { display: flex; gap: 22px; margin-left: auto; }
 .nav-links a { font-size: 13.5px; color: var(--ink-2); }
 .nav-links a:hover { color: var(--brand); }
 
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 7px;
-  height: 38px; padding: 0 18px; border-radius: 10px;
-  font-size: 14px; font-weight: 600; transition: .16s;
+  height: var(--btn-h); padding: 0 16px; border-radius: var(--radius-sm);
+  font-size: 13.5px; font-weight: 600; transition: .16s;
   background: var(--card); border: 1px solid var(--line-2); color: var(--ink-2);
   white-space: nowrap;
 }
@@ -158,15 +140,15 @@ ul { margin: 0; padding: 0; list-style: none; }
 .btn-primary:hover { background: var(--brand-deep); border-color: var(--brand-deep); }
 .btn-gold { background: var(--gold); border-color: var(--gold); color: #3d2a06; }
 .btn-gold:hover { background: #b57c18; border-color: #b57c18; }
-.btn-sm { height: 32px; padding: 0 14px; font-size: 13px; }
-.btn-lg { height: 46px; padding: 0 24px; font-size: 15px; border-radius: 12px; }
+.btn-sm { height: var(--btn-h-sm); padding: 0 12px; font-size: 12.5px; }
+.btn-lg { height: 44px; padding: 0 24px; font-size: 14.5px; border-radius: 12px; }
 .btn-block { width: 100%; }
 .btn:disabled { opacity: .6; cursor: not-allowed; transform: none; }
 
 /* ---------------- 营销区块 ---------------- */
 .eyebrow {
   display: inline-flex; align-items: center; gap: 7px;
-  font-size: 11.5px; letter-spacing: .2em; color: var(--brand);
+  font-size: 12px; letter-spacing: .18em; color: var(--brand);
   text-transform: uppercase; font-weight: 600;
   background: rgba(22, 101, 90, .07); padding: 4px 11px; border-radius: 999px;
 }
@@ -199,7 +181,7 @@ ul { margin: 0; padding: 0; list-style: none; }
   background: var(--card); border: 1px solid var(--line); border-radius: 16px;
 }
 .step-no {
-  font-family: var(--num); font-size: 12px; font-weight: 700; color: var(--gold);
+  font-family: var(--num); font-size: 12px; font-weight: 700; color: var(--gold-ink);
   letter-spacing: .1em; margin-bottom: 10px;
 }
 .step h3 { font-size: 15px; margin-bottom: 6px; }
@@ -217,7 +199,7 @@ ul { margin: 0; padding: 0; list-style: none; }
 .role-card.student { background: linear-gradient(160deg, #fffdf9, #f8f0dd); }
 .role-card.admin { background: var(--card); }
 .role-tag {
-  display: inline-block; font-size: 10.5px; letter-spacing: .18em; font-weight: 700;
+  display: inline-block; font-size: 11px; letter-spacing: .16em; font-weight: 700;
   padding: 3px 9px; border-radius: 999px; background: rgba(0, 0, 0, .05); color: var(--muted);
   margin-bottom: 12px;
 }
@@ -248,16 +230,17 @@ ul { margin: 0; padding: 0; list-style: none; }
 }
 .foot-left { display: flex; align-items: center; gap: 9px; }
 .foot-left b { display: block; font-size: 13px; }
-.foot-left span { font-size: 11px; color: var(--muted); }
+.foot-left span { font-size: 11.5px; color: var(--muted); }
 .foot-right { margin-left: auto; display: flex; gap: 7px; font-size: 11.5px; color: var(--muted); flex-wrap: wrap; }
 
 /* ---------------- 平板 / 手机 ---------------- */
+/* 断点口径与 tokens.css 一致：>1080 桌面 / 861–1080 平板横屏 / ≤860 竖屏平板与手机 / ≤620 手机 */
 @media (max-width: 1080px) {
   .lhero-card { right: 4.5vw; width: clamp(330px, 34vw, 460px); }
 }
 @media (max-width: 860px) {
   /* 手机 / 竖屏平板：整图 16:9 完整展示，登录卡叠在图片下方 */
-  .lhero { min-height: 0; background: linear-gradient(180deg, #e7f1ea 0%, #f6f3eb 46%); }
+  .lhero { min-height: 0; background: linear-gradient(180deg, #e7f1ea 0%, var(--paper) 46%); }
   .lhero-stage {
     position: relative; left: auto; top: auto; transform: none;
     width: 136vw; margin-left: -10vw; height: auto; aspect-ratio: 16 / 9;
@@ -266,7 +249,7 @@ ul { margin: 0; padding: 0; list-style: none; }
   .lhero-brand {
     left: 12px; top: 10px; font-size: 12.5px; padding: 4px 12px 4px 5px; gap: 7px;
   }
-  .lhero-brand .coin { width: 24px; height: 24px; font-size: 12px; }
+  .lhero-brand .coin { width: 26px; height: 26px; font-size: 13px; }
   .lhero-card {
     position: relative; z-index: 2; right: auto; top: auto; transform: none;
     width: auto; max-width: 520px; margin: -26px auto 0;
@@ -277,14 +260,45 @@ ul { margin: 0; padding: 0; list-style: none; }
   .feature-grid, .steps, .roles { grid-template-columns: 1fr 1fr; }
   .section { padding: 44px 18px; }
 }
-@media (max-width: 640px) {
+/* 触屏设备：放大可点区域，输入框 16px 防 iOS 聚焦缩放 */
+@media (hover: none) and (pointer: coarse) {
+  .tab { height: 40px; font-size: 13.5px; }
+  .btn { height: 40px; }
+  .btn-sm { height: 36px; padding: 0 12px; }
+  .btn-lg { height: 46px; }
+  .input { height: 44px; font-size: 16px; }
+  .link { display: inline-block; padding: 8px 4px; margin: -8px -4px; }
+  .lhero-brand { min-height: 40px; }
+}
+@media (max-width: 620px) {
   .feature-grid, .steps, .roles { grid-template-columns: 1fr; }
-  .nav { padding: 12px 16px; gap: 12px; }
-  .nav-links { display: none; }
-  .nav .btn { margin-left: auto; }
+  /* 手机端首屏已含品牌徽章与登录卡，下方导航条只剩「立即登录」，隐藏避免品牌重复出现 */
+  .nav { display: none; }
   .lhero-card { padding: 0 12px 22px; }
   .auth-head h2 { font-size: 19px; }
   .cta-band { margin: 12px 16px 48px; padding: 26px 22px; }
   .cta-band .btn { margin-left: 0; width: 100%; }
   .foot-right { margin-left: 0; }
+}
+/* 手机横屏（高度很小的宽屏）：恢复整幅背景 + 右侧紧凑登录卡，卡片内部可滚动 */
+@media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
+  .lhero { min-height: 100vh; background: #0f5b50; }
+  .lhero-stage {
+    position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    width: max(100vw, 177.78vh); height: max(100vh, 56.25vw);
+    margin-left: 0; aspect-ratio: auto;
+  }
+  .lhero-brand { left: 12px; top: 10px; }
+  .lhero-card {
+    position: absolute; z-index: 2; right: 14px; top: 50%; transform: translateY(-50%);
+    width: min(330px, 44vw); max-width: none; margin: 0; padding: 0;
+  }
+  .auth-card { padding: 14px 18px; border-radius: 16px; max-height: calc(100vh - 20px); overflow: auto; }
+  .auth-head h2 { font-size: 17px; }
+  .auth-head p { margin-top: 2px; }
+  .tabs { margin: 10px 0; }
+  .field { margin-bottom: 8px; }
+  .err { min-height: 0; margin: 0 0 4px; }
+  .switch-line { margin-top: 8px; }
+  .auth-note, .auth-copy { display: none; }
 }

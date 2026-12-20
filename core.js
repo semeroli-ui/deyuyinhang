@@ -368,14 +368,16 @@
         </aside>
         <div class="main">
           <header class="topbar">
-            <button class="btn-ghost icon-btn hamburger" style="color:var(--ink)" data-act="toggle-nav" aria-label="菜单">
-              <span class="ico-menu">${DYH.icon("menu")}</span><span class="ico-close">${DYH.icon("close")}</span>
-            </button>
-            <div class="topbar-title"><h1 id="page-title">加载中</h1><div class="sub" id="page-sub"></div></div>
-            <div class="spacer"></div>
-            <div class="topbar-tools">
-              ${role === "student" ? "" : `<div class="top-class"><select data-act="switch-class" aria-label="切换班级">${classOptions}</select></div>`}
-              <div id="top-actions" class="row" style="gap:8px"></div>
+            <div class="topbar-inner">
+              <button class="btn-ghost icon-btn hamburger" style="color:var(--ink)" data-act="toggle-nav" aria-label="菜单">
+                <span class="ico-menu">${DYH.icon("menu")}</span><span class="ico-close">${DYH.icon("close")}</span>
+              </button>
+              <div class="topbar-title"><h1 id="page-title">加载中</h1><div class="sub" id="page-sub"></div></div>
+              <div class="spacer"></div>
+              <div class="topbar-tools">
+                ${role === "student" ? "" : `<div class="top-class"><select data-act="switch-class" aria-label="切换班级">${classOptions}</select></div>`}
+                <div id="top-actions" class="row" style="gap:8px"></div>
+              </div>
             </div>
           </header>
           <main class="content" id="content">
@@ -390,6 +392,7 @@
             `<a href="#/${it.id}" data-view="${it.id}">${DYH.icon(it.icon)}<span>${it.label}</span></a>`).join("")}</nav>`
         : `<nav class="tabbar quickbar" id="quickbar">${[
             { id: "home", label: "工作台", icon: "grid" },
+            ...(role === "admin" ? [{ id: "school", label: "全校", icon: "school" }] : []),
             { id: "award", label: "加分台", icon: "plus" },
             { id: "review", label: "审批", icon: "check" },
             { id: "students", label: "名单", icon: "users" },
@@ -416,9 +419,12 @@
     DYH.syncTopbarHeight();
   };
 
+  // 全校 / 年级级页面不显示「当前班级」选择（管理员、年级主任在那一页跟班级无关）
+  const GLOBAL_VIEWS = ["school", "accounts", "audit", "grade"];
   DYH.markNav = function (view) {
     document.querySelectorAll(".nav-item").forEach((el) => el.classList.toggle("active", el.dataset.view === view));
     document.querySelectorAll(".tabbar a").forEach((el) => el.classList.toggle("active", el.dataset.view === view));
+    document.body.classList.toggle("view-global", GLOBAL_VIEWS.indexOf(view) > -1);
     const sb = document.getElementById("sidebar");
     if (sb) sb.classList.remove("open");
     document.body.classList.remove("nav-open");

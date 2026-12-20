@@ -28,18 +28,18 @@
       <div class="card">
         <div class="card-head"><h3>${esc(d.grade)} · 各班情况</h3><div class="spacer"></div>
           <span class="hint">点「进入」切换到该班级</span></div>
-        <div class="table-wrap"><table class="tbl">
+        <div class="table-wrap"><table class="tbl rsp">
           <thead><tr><th>班级</th><th>班主任</th><th style="text-align:right">学生</th>
             <th style="text-align:right">总余额</th><th style="text-align:right">本月记录</th>
             <th style="text-align:right">待审批</th><th></th></tr></thead>
           <tbody>${d.class_list.length ? d.class_list.map((c) => `
-            <tr><td><b style="font-weight:600">${esc(c.name)}</b></td>
-              <td class="td-muted">${esc(c.owner_name || "—")}</td>
-              <td style="text-align:right" class="mono">${c.students}</td>
-              <td style="text-align:right" class="mono"><b>${fmt.num(c.total_balance)}</b></td>
-              <td style="text-align:right" class="mono td-muted">${c.month_count}</td>
-              <td style="text-align:right" class="mono">${c.pending ? `<span class="chip">${c.pending}</span>` : "—"}</td>
-              <td style="text-align:right"><button class="btn btn-sm" data-act="grade-open-class" data-id="${c.id}">进入</button></td>
+            <tr><td class="lead"><b>${esc(c.name)}</b></td>
+              <td class="td-muted" data-label="班主任">${esc(c.owner_name || "—")}</td>
+              <td style="text-align:right" class="mono" data-label="学生">${c.students}</td>
+              <td style="text-align:right" class="mono" data-label="总余额"><b>${fmt.num(c.total_balance)}</b></td>
+              <td style="text-align:right" class="mono td-muted" data-label="本月记录">${c.month_count}</td>
+              <td style="text-align:right" class="mono" data-label="待审批">${c.pending ? `<span class="chip">${c.pending}</span>` : "—"}</td>
+              <td style="text-align:right" class="acts"><button class="btn btn-sm" data-act="grade-open-class" data-id="${c.id}">进入</button></td>
             </tr>`).join("") : `<tr><td colspan="7">${D.empty("🏫", "本年级还没有班级")}</td></tr>`}</tbody>
         </table></div>
       </div>

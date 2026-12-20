@@ -28,15 +28,15 @@
       </div>
       <div class="card">
         <div class="card-head"><h3>班级概览</h3><div class="spacer"></div><span class="hint">按总余额排序</span></div>
-        <div class="table-wrap"><table class="tbl">
+        <div class="table-wrap"><table class="tbl rsp">
           <thead><tr><th>班级</th><th>班主任</th><th style="text-align:right">学生</th><th style="text-align:right">总余额</th><th style="text-align:right">本月记录</th><th></th></tr></thead>
           <tbody>${d.class_list.length ? d.class_list.map((c) => `
-            <tr><td><b style="font-weight:600">${esc(c.name)}</b><div class="td-muted">${esc(c.grade || "")}</div></td>
-              <td class="td-muted">${esc(c.owner_name || "—")}</td>
-              <td style="text-align:right" class="mono">${c.students}</td>
-              <td style="text-align:right" class="mono"><b>${fmt.num(c.total_balance)}</b></td>
-              <td style="text-align:right" class="mono td-muted">${c.month_count}</td>
-              <td style="text-align:right"><button class="btn btn-sm" data-act="admin-open-class" data-id="${c.id}">进入</button></td>
+            <tr><td class="lead"><b>${esc(c.name)}</b><div class="td-muted">${esc(c.grade || "")}</div><span class="only-rsp">${esc(c.grade || "")}</span></td>
+              <td class="td-muted" data-label="班主任">${esc(c.owner_name || "—")}</td>
+              <td style="text-align:right" class="mono" data-label="学生">${c.students}</td>
+              <td style="text-align:right" class="mono" data-label="总余额"><b>${fmt.num(c.total_balance)}</b></td>
+              <td style="text-align:right" class="mono td-muted" data-label="本月记录">${c.month_count}</td>
+              <td style="text-align:right" class="acts"><button class="btn btn-sm" data-act="admin-open-class" data-id="${c.id}">进入</button></td>
             </tr>`).join("") : `<tr><td colspan="6">${D.empty("🏫", "还没有班级")}</td></tr>`}</tbody>
         </table></div>
       </div>
@@ -60,21 +60,21 @@
     document.getElementById("content").innerHTML = `
       <div class="card">
         <div class="card-head"><h3>账号列表</h3><div class="spacer"></div><span class="hint">新教师请自行在首页注册</span></div>
-        <div class="table-wrap"><table class="tbl">
+        <div class="table-wrap"><table class="tbl rsp">
           <thead><tr><th>姓名</th><th>用户名</th><th>角色</th><th>身份</th><th>年级主任</th><th style="text-align:right">班级</th><th style="text-align:right">共同管理</th><th style="text-align:right">学生</th><th>注册时间</th><th></th></tr></thead>
           <tbody>${users.map((u) => `
             <tr>
-              <td><b style="font-weight:600">${esc(u.name)}</b></td>
-              <td class="mono td-muted">${esc(u.username)}</td>
-              <td><span class="chip ${u.role === "admin" ? "gold" : ""}">${u.role === "admin" ? "学校管理员" : "教师"}</span></td>
-              <td><span class="chip ${u.teacher_kind === "subject" ? "brand" : ""}">${u.role === "admin" ? "—" : u.teacher_kind === "subject" ? "任课教师" : "班主任"}</span></td>
-              <td>${u.grade_scope ? `<span class="chip gold">${esc(u.grade_scope)} 年级</span>` : `<span class="td-muted">—</span>`}</td>
-              <td style="text-align:right" class="mono">${u.class_count}</td>
-              <td style="text-align:right"><span class="mono">${u.shared_count}/6</span>
+              <td class="lead"><b>${esc(u.name)}</b><span class="only-rsp">${esc(u.username)}</span></td>
+              <td class="mono td-muted rsp-hide">${esc(u.username)}</td>
+              <td data-label="角色"><span class="chip ${u.role === "admin" ? "gold" : ""}">${u.role === "admin" ? "学校管理员" : "教师"}</span></td>
+              <td data-label="身份"><span class="chip ${u.teacher_kind === "subject" ? "brand" : ""}">${u.role === "admin" ? "—" : u.teacher_kind === "subject" ? "任课教师" : "班主任"}</span></td>
+              <td data-label="年级主任">${u.grade_scope ? `<span class="chip gold">${esc(u.grade_scope)} 年级</span>` : `<span class="td-muted">—</span>`}</td>
+              <td style="text-align:right" data-label="班级" class="mono">${u.class_count}</td>
+              <td style="text-align:right" data-label="共同管理"><span class="mono">${u.shared_count}/6</span>
                 ${u.shared_classes ? `<div class="td-muted" style="font-size:11px;max-width:180px;white-space:normal">${esc(u.shared_classes)}</div>` : ""}</td>
-              <td style="text-align:right" class="mono">${u.student_count}</td>
-              <td class="td-muted">${esc(fmt.time(u.created_at))}</td>
-              <td style="text-align:right">${String(u.id) === String(D.state.me.profile.id)
+              <td style="text-align:right" data-label="学生" class="mono">${u.student_count}</td>
+              <td data-label="注册" class="td-muted">${esc(fmt.time(u.created_at))}</td>
+              <td style="text-align:right" class="acts">${String(u.id) === String(D.state.me.profile.id)
                 ? `<span class="chip">当前账号</span>`
                 : `<div class="row wrap" style="gap:6px;justify-content:flex-end">
                     ${u.role === "admin" ? "" : `
@@ -218,14 +218,14 @@
     document.getElementById("content").innerHTML = `
       <div class="card">
         <div class="card-head"><h3>最近 120 条</h3><div class="spacer"></div><span class="hint">按时间倒序</span></div>
-        <div class="table-wrap"><table class="tbl">
+        <div class="table-wrap"><table class="tbl rsp">
           <thead><tr><th>时间</th><th>操作人</th><th>动作</th><th>说明</th><th>IP</th></tr></thead>
           <tbody>${rows.length ? rows.map((r) => `
-            <tr><td class="td-muted" style="white-space:nowrap">${esc(fmt.time(r.created_at))}</td>
-              <td>${esc(r.actor_name || "—")}</td>
-              <td><span class="chip">${esc(label[r.action] || r.action)}</span></td>
-              <td style="font-size:12.5px">${esc(r.detail || "—")}</td>
-              <td class="mono td-muted">${esc(r.ip || "—")}</td></tr>`).join("") : `<tr><td colspan="5">${D.empty("🗂️", "还没有操作记录")}</td></tr>`}</tbody>
+            <tr><td class="td-muted rsp-hide" style="white-space:nowrap">${esc(fmt.time(r.created_at))}</td>
+              <td data-label="操作人">${esc(r.actor_name || "—")}</td>
+              <td class="lead"><span class="chip">${esc(label[r.action] || r.action)}</span><span class="only-rsp">${esc(fmt.time(r.created_at))}</span></td>
+              <td class="wide" data-label="说明">${esc(r.detail || "—")}</td>
+              <td data-label="IP" class="mono td-muted">${esc(r.ip || "—")}</td></tr>`).join("") : `<tr><td colspan="5">${D.empty("🗂️", "还没有操作记录")}</td></tr>`}</tbody>
         </table></div>
       </div>`;
   };

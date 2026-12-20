@@ -81,12 +81,12 @@
           <div class="card-head"><h3>最近流水</h3><div class="spacer"></div>
             <span class="hint"><a href="#/ledger" style="color:var(--brand)">全部记录 →</a></span></div>
           <div class="card-body" style="padding-top:10px">
-            <div class="table-wrap"><table class="tbl">
+            <div class="table-wrap"><table class="tbl rsp">
               <thead><tr><th>学生</th><th>事由</th><th style="text-align:right">变动</th></tr></thead>
               <tbody>${(st.recent || []).length ? st.recent.map((t) => `
-                <tr><td>${esc(t.student_name || "—")}<div class="td-muted">${esc(fmt.time(t.created_at))}</div></td>
-                  <td>${esc(t.reason || t.rule_name || "—")}</td>
-                  <td style="text-align:right" class="mono ${t.kind === "in" ? "amount-in" : "amount-out"}">${t.kind === "in" ? "+" : "−"}${t.amount}</td></tr>
+                <tr><td class="lead"><span>${esc(t.student_name || "—")}</span><div class="td-muted">${esc(fmt.time(t.created_at))}</div><span class="only-rsp">${esc(fmt.time(t.created_at))}</span></td>
+                  <td class="wide" data-label="事由">${esc(t.reason || t.rule_name || "—")}</td>
+                  <td style="text-align:right" data-label="变动" class="mono ${t.kind === "in" ? "amount-in" : "amount-out"}">${t.kind === "in" ? "+" : "−"}${t.amount}</td></tr>
               `).join("") : `<tr><td colspan="3">${D.empty("📝", "还没有流水记录")}</td></tr>`}</tbody>
             </table></div>
           </div>
@@ -317,18 +317,18 @@
         </div>
       </div>
       <div class="card">
-        <div class="table-wrap"><table class="tbl">
+        <div class="table-wrap"><table class="tbl rsp">
           <thead><tr><th>学生</th><th>事由</th><th>分类</th><th>操作人</th><th style="text-align:right">变动</th><th style="text-align:right">余额</th><th></th></tr></thead>
           <tbody>
             ${data.items.length ? data.items.map((t) => `
               <tr>
-                <td><b style="font-weight:600">${esc(t.student_name || "—")}</b><div class="td-muted">${esc(t.student_no || "")}</div></td>
-                <td>${esc(t.reason || t.rule_name || "—")}<div class="td-muted">${esc(fmt.time(t.created_at))}</div></td>
-                <td><span class="chip">${esc(t.category || "其他")}</span></td>
-                <td class="td-muted">${esc(t.operator_name || "—")}</td>
-                <td style="text-align:right" class="mono ${t.kind === "in" ? "amount-in" : "amount-out"}">${t.kind === "in" ? "+" : "−"}${t.amount}</td>
-                <td style="text-align:right" class="mono td-muted">${t.balance_after}</td>
-                <td style="text-align:right"><button class="btn btn-sm btn-ghost" data-act="ledger-revert" data-id="${t.id}" title="撤销这笔记录">撤销</button></td>
+                <td class="lead"><b>${esc(t.student_name || "—")}</b><div class="td-muted">${esc(t.student_no || "")}</div><span class="only-rsp">学号 ${esc(t.student_no || "—")}</span></td>
+                <td class="wide" data-label="事由">${esc(t.reason || t.rule_name || "—")}<div class="td-muted">${esc(fmt.time(t.created_at))}</div></td>
+                <td data-label="分类"><span class="chip">${esc(t.category || "其他")}</span></td>
+                <td data-label="操作人" class="td-muted">${esc(t.operator_name || "—")}</td>
+                <td style="text-align:right" data-label="变动" class="mono ${t.kind === "in" ? "amount-in" : "amount-out"}">${t.kind === "in" ? "+" : "−"}${t.amount}</td>
+                <td style="text-align:right" data-label="余额" class="mono td-muted">${t.balance_after}</td>
+                <td style="text-align:right" class="acts"><button class="btn btn-sm btn-ghost" data-act="ledger-revert" data-id="${t.id}" title="撤销这笔记录">撤销</button></td>
               </tr>`).join("") : `<tr><td colspan="7">${D.empty("📝", "没有符合条件的记录")}</td></tr>`}
           </tbody>
         </table></div>
@@ -553,16 +553,17 @@
       <div class="card">
         <div class="card-head"><h3>学生列表</h3><div class="spacer"></div>
           <span class="hint">按学号排序</span></div>
-        ${students.length ? `<div class="table-wrap"><table class="tbl">
+        ${students.length ? `<div class="table-wrap"><table class="tbl rsp">
           <thead><tr><th>学号</th><th>姓名</th><th style="text-align:right">余额</th><th style="text-align:right">累计存入</th><th style="text-align:right">累计支出</th><th></th></tr></thead>
           <tbody>${students.map((s) => `
             <tr>
-              <td class="mono">${esc(s.student_no)}</td>
-              <td><b style="font-weight:600">${esc(s.name)}</b></td>
-              <td style="text-align:right" class="mono"><b>${fmt.num(s.balance)}</b></td>
-              <td style="text-align:right" class="mono amount-in">${s.total_in ? "+" + fmt.num(s.total_in) : "0"}</td>
-              <td style="text-align:right" class="mono amount-out">${s.total_out ? "−" + fmt.num(s.total_out) : "0"}</td>
-              <td style="text-align:right;white-space:nowrap">
+              <td class="mono rsp-hide">${esc(s.student_no)}</td>
+              <td class="lead"><b>${esc(s.name)}</b><span class="only-rsp">学号 ${esc(s.student_no)}</span></td>
+              <td style="text-align:right" data-label="余额" class="mono"><b>${fmt.num(s.balance)}</b></td>
+              <td style="text-align:right" data-label="累计" class="mono only-rsp">存 ${s.total_in ? "+" + fmt.num(s.total_in) : "0"} · 支 ${s.total_out ? "−" + fmt.num(s.total_out) : "0"}</td>
+              <td style="text-align:right" data-label="累计存入" class="mono amount-in rsp-hide">${s.total_in ? "+" + fmt.num(s.total_in) : "0"}</td>
+              <td style="text-align:right" data-label="累计支出" class="mono amount-out rsp-hide">${s.total_out ? "−" + fmt.num(s.total_out) : "0"}</td>
+              <td style="text-align:right;white-space:nowrap" class="acts">
                 <button class="btn btn-sm btn-ghost" data-act="student-edit" data-id="${s.id}" data-name="${esc(s.name)}" data-no="${esc(s.student_no)}">编辑</button>
                 <button class="btn btn-sm btn-ghost" data-act="student-reset" data-id="${s.id}" data-name="${esc(s.name)}">重置密码</button>
                 <button class="btn btn-sm btn-ghost" style="color:var(--out)" data-act="student-del" data-id="${s.id}" data-name="${esc(s.name)}">删除</button>
@@ -897,12 +898,13 @@
         <div class="card" style="margin-top:14px">
           <div class="card-head"><h3>本月明细（${r.month_count} 笔）</h3><div class="spacer"></div>
             <span class="hint">存入 +${r.month_in} · 支出 −${r.month_out}</span></div>
-          <div class="table-wrap"><table class="tbl">
+          <div class="table-wrap"><table class="tbl rsp">
             <thead><tr><th>时间</th><th>事由</th><th>分类</th><th>老师</th><th style="text-align:right">变动</th></tr></thead>
             <tbody>${(r.items || []).length ? r.items.map((t) => `
-              <tr><td class="td-muted">${esc(fmt.time(t.created_at))}</td><td>${esc(t.reason || t.rule_name || "—")}</td>
-                <td><span class="chip">${esc(t.category || "其他")}</span></td><td class="td-muted">${esc(t.operator_name || "—")}</td>
-                <td style="text-align:right" class="mono ${t.kind === "in" ? "amount-in" : "amount-out"}">${t.kind === "in" ? "+" : "−"}${t.amount}</td></tr>
+              <tr><td class="td-muted rsp-hide">${esc(fmt.time(t.created_at))}</td>
+                <td class="lead"><span>${esc(t.reason || t.rule_name || "—")}</span><span class="only-rsp">${esc(fmt.time(t.created_at))}</span></td>
+                <td data-label="分类"><span class="chip">${esc(t.category || "其他")}</span></td><td data-label="老师" class="td-muted">${esc(t.operator_name || "—")}</td>
+                <td style="text-align:right" data-label="变动" class="mono ${t.kind === "in" ? "amount-in" : "amount-out"}">${t.kind === "in" ? "+" : "−"}${t.amount}</td></tr>
             `).join("") : `<tr><td colspan="5">${D.empty("📄", "本月没有记录")}</td></tr>`}</tbody>
           </table></div>
           <div class="card-pad" style="border-top:1px solid var(--line);display:flex;align-items:flex-end;gap:20px">
@@ -935,18 +937,18 @@
         </div>
         <div class="card">
           <div class="card-head"><h3>学生月度排行</h3><div class="spacer"></div><span class="hint">点击查看个人报告</span></div>
-          <div class="table-wrap"><table class="tbl">
+          <div class="table-wrap"><table class="tbl rsp">
             <thead><tr><th>#</th><th>学号</th><th>姓名</th><th style="text-align:right">存入</th><th style="text-align:right">支出</th><th style="text-align:right">净增</th><th style="text-align:right">笔数</th><th></th></tr></thead>
             <tbody>${r.students.map((s, i) => `
               <tr>
-                <td class="td-muted">${i + 1}</td>
-                <td class="mono td-muted">${esc(s.student_no)}</td>
-                <td><b style="font-weight:600">${esc(s.name)}</b></td>
-                <td style="text-align:right" class="mono amount-in">+${s.in_sum}</td>
-                <td style="text-align:right" class="mono ${s.out_sum ? "amount-out" : "td-muted"}">${s.out_sum ? "−" + s.out_sum : "—"}</td>
-                <td style="text-align:right" class="mono"><b>${s.net > 0 ? "+" + s.net : s.net}</b></td>
-                <td style="text-align:right" class="mono td-muted">${s.cnt}</td>
-                <td style="text-align:right"><button class="btn btn-sm btn-ghost" data-act="report-student" data-id="${s.id}">查看</button></td>
+                <td class="td-muted rsp-hide">${i + 1}</td>
+                <td class="mono td-muted rsp-hide">${esc(s.student_no)}</td>
+                <td class="lead"><b>${esc(s.name)}</b><span class="only-rsp">第 ${i + 1} 名 · 学号 ${esc(s.student_no)}</span></td>
+                <td style="text-align:right" data-label="存入" class="mono amount-in">+${s.in_sum}</td>
+                <td style="text-align:right" data-label="支出" class="mono ${s.out_sum ? "amount-out" : "td-muted"}">${s.out_sum ? "−" + s.out_sum : "—"}</td>
+                <td style="text-align:right" data-label="净增" class="mono"><b>${s.net > 0 ? "+" + s.net : s.net}</b></td>
+                <td style="text-align:right" data-label="笔数" class="mono td-muted">${s.cnt}</td>
+                <td style="text-align:right" class="acts"><button class="btn btn-sm btn-ghost" data-act="report-student" data-id="${s.id}">查看</button></td>
               </tr>`).join("")}</tbody>
           </table></div>
         </div>

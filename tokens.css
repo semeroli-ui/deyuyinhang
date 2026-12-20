@@ -1,0 +1,47 @@
+/* =============================================================
+   德育银行 · 共用设计令牌（落地页 index.html 与应用端 app.html 共用）
+   ---------------------------------------------------------------
+   断点口径（CSS 变量进不了媒体查询，这里当文档用，两处保持一致）：
+     > 1080px      桌面：238px 常驻侧栏 + 四列卡片
+     861–1080px    平板横屏：200px 窄侧栏 + 两列
+     ≤ 860px       平板竖屏 / 手机：抽屉侧栏 + 底部栏 + 两列
+     ≤ 620px       手机：单列、紧凑间距、输入框 16px 防 iOS 聚焦缩放
+   ============================================================= */
+:root {
+  /* 色彩 */
+  --paper: #f5f2ea;
+  --paper-2: #eeeade;
+  --card: #fffdf9;
+  --ink: #17241f;
+  --ink-2: #38504a;
+  --muted: #5b6a64;
+  --line: #e4ddcd;
+  --line-2: #d6cdba;
+
+  --brand: #16655a;
+  --brand-deep: #0c453d;
+  --brand-soft: #e4f0ec;
+  --gold: #c68a20;
+  --gold-ink: #8a5d0c;
+  --gold-soft: #f8efd8;
+
+  --in: #1f7a5c;
+  --in-soft: #e3f2ec;
+  --out: #b4442f;
+  --out-soft: #fbe9e4;
+
+  /* 形状与控件尺寸 */
+  --radius: 16px;
+  --radius-sm: 10px;
+  --btn-h: 36px;
+  --btn-h-sm: 30px;
+  --input-h: 38px;
+
+  --shadow-sm: 0 1px 2px rgba(23, 36, 31, .05), 0 4px 14px -8px rgba(23, 36, 31, .18);
+  --shadow: 0 2px 4px rgba(23, 36, 31, .04), 0 16px 40px -22px rgba(23, 36, 31, .3);
+
+  /* 字体 */
+  --font: "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", "Source Han Sans SC", system-ui, -apple-system, sans-serif;
+  --serif: "Songti SC", "Noto Serif SC", "Source Han Serif SC", Georgia, serif;
+  --num: "SF Mono", "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
