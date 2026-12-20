@@ -223,22 +223,7 @@
   </div>
 </footer>
 
-<script>
-(function () {
-  var v = document.getElementById("hero-video");
-  if (!v) return;
-  var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  if (reduce) { v.removeAttribute("autoplay"); v.pause(); v.style.display = "none"; return; }
-  v.addEventListener("playing", function () { v.classList.add("is-playing"); });
-  v.addEventListener("timeupdate", function () {
-    var d = v.duration || 8;
-    if (d - v.currentTime < 0.28) v.classList.add("is-fading");
-    else v.classList.remove("is-fading");
-  });
-  var p = v.play && v.play();
-  if (p && p.catch) p.catch(function () {});
-})();
-</script>
+<script src="hero-video.js?v=1"></script>
 <script src="landing.js?v=20261220c"></script>
 </body>
 </html>
