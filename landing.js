@@ -6,7 +6,7 @@
   const $$ = (s) => Array.prototype.slice.call(document.querySelectorAll(s));
   const forms = { teacher: $("#form-teacher"), student: $("#form-student"), register: $("#form-register") };
   const titles = {
-    teacher: ["登录德育银行", "老师用账号，学生用班级口令 + 学号"],
+    teacher: ["欢迎登录", "德育银行 · 学生成长积分系统"],
     student: ["查看我的存折", "输入班主任发的班级口令和你自己的学号"],
     register: ["创建教师账号", "班主任带自己的班，任课教师可被分配到最多 6 个班"],
   };
