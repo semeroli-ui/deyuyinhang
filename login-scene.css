@@ -1,141 +1,154 @@
 /* =============================================================
-   德育银行 · 登录场景动画（荷花 / 蝴蝶 / 喷泉 / 动车）
-   纯 SVG + CSS，无图片依赖、无 JS，兼容 CSP script-src 'self'
-   配色取自 landing.css 的 --brand / --brand-deep / --gold 体系
+   德育银行 · 登录页动画层（叠加在真实插画上）
+   - 荷花花瓣：环形蒙版复制同一张图，绕花心极轻摆动 + 暖光呼吸
+   - 喷泉：原图水柱位置叠加涌动水柱 + 涟漪扩散
+   - 蝴蝶：原图氛围中飞舞（翅膀扇动）
+   - 动车：原图抠出的真实列车，沿铁轨驶入 → 停靠 → 驶出
+   纯 CSS，无 JS；坐标全部按原图 1920x1080 的百分比定位
    ============================================================= */
 
-.scene {
-  position: absolute; inset: 0; z-index: 0; overflow: hidden;
-  background:
-    radial-gradient(900px 620px at 26% 38%, rgba(247, 227, 176, .40), rgba(247, 227, 176, 0) 66%),
-    radial-gradient(700px 520px at 72% 18%, rgba(255, 252, 240, .34), rgba(255, 252, 240, 0) 70%),
-    linear-gradient(160deg, #0c453d 0%, #16655a 28%, #2b8a76 58%, #8ab9a2 82%, #eee6cf 100%);
-}
-.scene::after {
-  /* 底部米金雾，让画面与下方米白纸感区块衔接 */
-  content: ""; position: absolute; inset: auto 0 0 0; height: 34%;
-  background: linear-gradient(to bottom, rgba(238, 230, 207, 0), rgba(246, 243, 235, .92));
-  pointer-events: none;
-}
-.scene svg { display: block; width: 100%; height: 100%; }
-
-/* ---------- 荷花花瓣：轻微呼吸式摆动 ---------- */
-.petal {
-  transform-box: view-box; transform-origin: 390px 330px;
-  transform: rotate(var(--rot)) scale(var(--s, 1));
-  animation: petal-sway var(--dur, 7s) ease-in-out infinite;
-  animation-delay: var(--d, 0s);
+/* ---------- 外圈花瓣微动（同图 + 环形蒙版） ---------- */
+.fx-petals {
+  position: absolute; inset: 0;
+  background: url("images/login-bg.jpg") 0 0 / 100% 100% no-repeat;
+  transform-origin: 29.17% 39.81%;            /* 花心 (560,430) */
+  -webkit-mask-image: radial-gradient(ellipse 28% 33% at 29.17% 39.81%,
+      rgba(0,0,0,0) 0 54%, #000 71% 90%, rgba(0,0,0,0) 100%);
+  mask-image: radial-gradient(ellipse 28% 33% at 29.17% 39.81%,
+      rgba(0,0,0,0) 0 54%, #000 71% 90%, rgba(0,0,0,0) 100%);
+  animation: petal-sway 11s ease-in-out infinite;
+  will-change: transform;
 }
 @keyframes petal-sway {
-  0%, 100% { transform: rotate(var(--rot)) scale(var(--s, 1)); }
-  50%      { transform: rotate(calc(var(--rot) + 1.9deg)) scale(calc(var(--s, 1) * 1.022)); }
+  0%, 100% { transform: rotate(-0.32deg) scale(1.002); }
+  50%      { transform: rotate(0.42deg) scale(1.009); }
 }
-.lotus-core { animation: core-breathe 5s ease-in-out infinite; transform-box: view-box; transform-origin: 390px 330px; }
-@keyframes core-breathe { 0%,100% { transform: scale(1); } 50% { transform: scale(1.06); } }
 
-/* ---------- 喷泉：水柱涌动 + 涟漪扩散 ---------- */
+/* ---------- 荷花暖光呼吸 ---------- */
+.fx-glow {
+  position: absolute; inset: 0;
+  background: radial-gradient(ellipse 26% 30% at 29.5% 39.5%,
+      rgba(255, 243, 208, .46), rgba(255, 243, 208, .12) 46%, rgba(255, 243, 208, 0) 72%);
+  mix-blend-mode: screen;
+  animation: glow-breathe 7.5s ease-in-out infinite;
+}
+@keyframes glow-breathe {
+  0%, 100% { opacity: .62; }
+  50%      { opacity: 1; }
+}
+
+/* ---------- 喷泉水柱涌动 ---------- */
 .jet {
-  transform-box: fill-box; transform-origin: center bottom;
-  filter: drop-shadow(0 0 5px rgba(214, 246, 234, .8));
-  animation: jet-rise 1.7s ease-in-out infinite; animation-delay: var(--d, 0s);
+  position: absolute; pointer-events: none;
+  background: linear-gradient(to top,
+      rgba(255, 255, 255, .96), rgba(255, 255, 255, .6) 52%, rgba(255, 255, 255, 0) 100%);
+  border-radius: 48% 48% 26% 26% / 60% 60% 14% 14%;
+  filter: blur(.5px);
+  mix-blend-mode: screen;
+  transform-origin: 50% 100%;
+  animation: jet-pulse 1.5s ease-in-out infinite;
+  opacity: .85;
 }
-@keyframes jet-rise {
-  0%, 100% { transform: scaleY(.72) scaleX(.94); opacity: .62; }
-  50%      { transform: scaleY(1.18) scaleX(1.04); opacity: 1; }
+.jt1 { left: 30.47%; bottom: 44.9%; width: 1.67%; height: 4.63%; }
+.jt2 { left: 32.81%; bottom: 43.8%; width: 1.56%; height: 4.63%; animation-duration: 1.68s; animation-delay: .32s; }
+.jt3 { left: 34.87%; bottom: 42.87%; width: 2.86%; height: 9.26%; animation-delay: .08s; }
+.jt4 { left: 38.49%; bottom: 46.1%; width: .89%; height: 3.43%; animation-duration: 1.82s; animation-delay: .58s; }
+@keyframes jet-pulse {
+  0%, 100% { transform: scaleY(.76) scaleX(.92); opacity: .6; }
+  50%      { transform: scaleY(1.12) scaleX(1.06); opacity: 1; }
 }
-.ripple { transform-box: fill-box; transform-origin: center; animation: ripple-out 2.6s ease-out infinite; animation-delay: var(--d, 0s); }
+
+/* 池面涟漪 */
+.ripple {
+  position: absolute; pointer-events: none;
+  border: 1px solid rgba(255, 255, 255, .8);
+  border-radius: 50%;
+  opacity: 0;
+  animation: ripple-out 2.8s ease-out infinite;
+}
+.rp1 { left: 30.2%; top: 55.5%; width: 3.2%; height: 1.2%; }
+.rp2 { left: 33.2%; top: 56.2%; width: 2.8%; height: 1.1%; animation-delay: .9s; }
+.rp3 { left: 35.4%; top: 57.0%; width: 4.2%; height: 1.5%; animation-delay: .45s; }
+.rp4 { left: 38.3%; top: 54.4%; width: 2.6%; height: 1.0%; animation-delay: 1.5s; }
 @keyframes ripple-out {
-  0%   { transform: scale(.35); opacity: .8; }
-  100% { transform: scale(1.7); opacity: 0; }
+  0%   { transform: scale(.25); opacity: .85; }
+  70%  { opacity: .3; }
+  100% { transform: scale(1.75); opacity: 0; }
 }
-.spray { animation: spray-float 2.2s ease-in-out infinite; animation-delay: var(--d, 0s); }
-@keyframes spray-float { 0%,100% { opacity: .35; } 50% { opacity: .95; } }
 
-/* ---------- 蝴蝶：沿曲线飞舞 + 翅膀扇动 ---------- */
-.butterfly { transform-box: view-box; transform-origin: 0 0; }
-.b1 { animation: fly-a 13s ease-in-out infinite; }
-.b2 { animation: fly-b 17s ease-in-out infinite -4s; }
-.b3 { animation: fly-c 11s ease-in-out infinite -7s; }
-@keyframes fly-a {
-  0%   { transform: translate(120px, 130px) rotate(-12deg) scale(.85); }
-  25%  { transform: translate(250px, 96px) rotate(10deg) scale(.9); }
-  50%  { transform: translate(400px, 150px) rotate(-8deg) scale(.82); }
-  75%  { transform: translate(300px, 210px) rotate(14deg) scale(.9); }
-  100% { transform: translate(120px, 130px) rotate(-12deg) scale(.85); }
+/* ---------- 蝴蝶飞舞 ---------- */
+.bfly {
+  position: absolute; width: 2.3%; height: auto;
+  opacity: .92;
+  filter: drop-shadow(0 2px 3px rgba(20, 70, 60, .18));
 }
-@keyframes fly-b {
-  0%   { transform: translate(620px, 90px) rotate(8deg) scale(.7); }
-  30%  { transform: translate(740px, 140px) rotate(-14deg) scale(.76); }
-  60%  { transform: translate(670px, 210px) rotate(12deg) scale(.68); }
-  100% { transform: translate(620px, 90px) rotate(8deg) scale(.7); }
+.bfly .wl, .bfly .wr { transform-box: view-box; transform-origin: 22px 16px; }
+.bfly .wl { animation: wing-flap .3s ease-in-out infinite alternate; }
+.bfly .wr { animation: wing-flap .3s ease-in-out infinite alternate; }
+@keyframes wing-flap {
+  from { transform: scaleX(1); }
+  to   { transform: scaleX(.3); }
 }
-@keyframes fly-c {
-  0%   { transform: translate(900px, 250px) rotate(-6deg) scale(.62); }
-  40%  { transform: translate(1010px, 190px) rotate(16deg) scale(.68); }
-  70%  { transform: translate(950px, 300px) rotate(-10deg) scale(.6); }
-  100% { transform: translate(900px, 250px) rotate(-6deg) scale(.62); }
-}
-.wing-l, .wing-r { transform-box: fill-box; animation: wing-flap .32s ease-in-out infinite alternate; }
-.wing-l { transform-origin: right center; }
-.wing-r { transform-origin: left center; }
-@keyframes wing-flap { from { transform: scaleX(1); } to { transform: scaleX(.38); } }
+.bfly path { fill: rgba(255, 250, 240, .96); stroke: rgba(216, 178, 124, .8); stroke-width: 1; }
+.bfly .bb, .bfly .ant { fill: none; stroke: rgba(122, 98, 66, .85); stroke-width: 1.6; stroke-linecap: round; }
 
-/* ---------- 动车：沿铁轨从左侧驶入、右侧驶出 ---------- */
-.train { transform-box: view-box; transform-origin: 0 0; animation: train-run 17s linear infinite -5s; }
-@keyframes train-run {
-  0%   { transform: translate(-220px, 646px) rotate(3deg); opacity: 0; }
-  6%   { opacity: 1; }
-  20%  { transform: translate(100px, 606px) rotate(-7deg); }
-  42%  { transform: translate(390px, 492px) rotate(-13deg); }
-  60%  { transform: translate(640px, 442px) rotate(2deg); }
-  80%  { transform: translate(900px, 486px) rotate(12deg); }
-  94%  { opacity: 1; }
-  100% { transform: translate(1300px, 662px) rotate(20deg); opacity: 0; }
+.bf1 { left: 5%; top: 9%; animation: fly1 19s ease-in-out infinite; }
+.bf2 { left: 23%; top: 7%; animation: fly2 23s ease-in-out infinite -6s; }
+.bf3 { left: 48.5%; top: 29%; animation: fly3 21s ease-in-out infinite -11s; }
+.bf4 { left: 6%; top: 57%; animation: fly4 26s ease-in-out infinite -4s; }
+@keyframes fly1 {
+  0%, 100% { left: 5%; top: 9%; transform: rotate(-12deg); }
+  30%      { left: 15%; top: 5.5%; transform: rotate(8deg); }
+  60%      { left: 12.5%; top: 19%; transform: rotate(-8deg); }
+  82%      { left: 5.5%; top: 16%; transform: rotate(-14deg); }
 }
-.train-glow { animation: train-glint 2.4s ease-in-out infinite; }
-@keyframes train-glint { 0%,100% { opacity: .35; } 50% { opacity: .9; } }
-
-/* ---------- 飘落花瓣 / 光点 ---------- */
-.drift {
-  transform-box: view-box; transform-origin: center;
-  animation: drift-fall var(--dur, 9s) linear infinite;
-  animation-delay: var(--d, 0s);
+@keyframes fly2 {
+  0%, 100% { left: 23%; top: 7%; transform: rotate(4deg); }
+  35%      { left: 32%; top: 11.5%; transform: rotate(12deg); }
+  62%      { left: 27%; top: 17%; transform: rotate(-6deg); }
+  86%      { left: 21.5%; top: 13%; transform: rotate(2deg); }
 }
-@keyframes drift-fall {
-  0%   { transform: translate(0, -60px) rotate(0deg); opacity: 0; }
-  12%  { opacity: .85; }
-  88%  { opacity: .7; }
-  100% { transform: translate(var(--dx, 60px), 640px) rotate(360deg); opacity: 0; }
+@keyframes fly3 {
+  0%, 100% { left: 48.5%; top: 29%; transform: rotate(6deg); }
+  32%      { left: 45%; top: 21.5%; transform: rotate(-10deg); }
+  64%      { left: 50%; top: 18%; transform: rotate(8deg); }
 }
-.spark { animation: twinkle var(--dur, 3s) ease-in-out infinite; animation-delay: var(--d, 0s); }
-@keyframes twinkle { 0%,100% { opacity: .18; } 50% { opacity: .9; } }
+@keyframes fly4 {
+  0%, 100% { left: 6%; top: 57%; transform: rotate(-8deg); }
+  40%      { left: 14%; top: 62%; transform: rotate(10deg); }
+  72%      { left: 10%; top: 69%; transform: rotate(-4deg); }
+}
 
-/* 水面缓流 */
-.wave { animation: wave-shift 8s ease-in-out infinite alternate; }
-@keyframes wave-shift { from { transform: translateX(-8px); } to { transform: translateX(8px); } }
+/* ---------- 动车：驶入 → 停靠 → 驶出 ---------- */
+.fx-train {
+  position: absolute;
+  left: 11.458%; top: 55.74%; width: 37.865%;   /* 原图车体包围盒 (220,602)-(947,830) */
+  animation: train-cycle 13s linear infinite;
+  will-change: transform, opacity;
+}
+.fx-train img { display: block; width: 100%; height: auto; user-select: none; -webkit-user-drag: none; }
+@keyframes train-cycle {
+  0%   { transform: translate(36%, -31%); opacity: 0; }
+  3%   { opacity: 1; }
+  20%  { transform: translate(0%, 0%); opacity: 1; }
+  64%  { transform: translate(0%, 0%); opacity: 1; }
+  70%  { transform: translate(-6%, 5%); opacity: 1; }
+  88%  { transform: translate(-135%, 132%); opacity: 0; }
+  100% { transform: translate(36%, -31%); opacity: 0; }
+}
 
-/* ---------- 无障碍 / 降级 ---------- */
+/* ---------- 减少动态效果 ---------- */
 @media (prefers-reduced-motion: reduce) {
-  .scene * { animation: none !important; }
-  .train { opacity: 1; transform: translate(150px, 590px) rotate(-6deg); }
-}
-/* 窄屏：场景固定为上部画幅，SVG 按 viewBox 原始尺寸居中裁切，
-   避免 xMidYMid slice 在竖长容器里把荷花 / 喷泉整体挤出可视区 */
-@media (max-width: 940px) {
-  .scene { bottom: auto; height: 600px; }
-  .scene svg {
-    position: absolute; top: 0; left: 50%;
-    width: 1200px; height: 700px; max-width: none;
-    transform: translateX(-52%);
+  .lhero-stage, .fx-petals, .fx-glow, .jet, .ripple,
+  .bfly, .bfly .wl, .bfly .wr, .fx-train {
+    animation: none !important;
   }
+  .fx-train { transform: none; opacity: 1; }
+  .ripple { display: none; }
 }
+
+/* ---------- 手机端：动画保留但更轻 ---------- */
 @media (max-width: 640px) {
-  /* 手机端减少同时动画的元素，避免微信内置浏览器掉帧 */
-  .b3, .drift.d-hide, .spark.s-hide { display: none; }
-  .petal { animation-duration: 9s; }
-  .scene { height: 520px; }
-  .scene svg { transform: translateX(-54%) scale(.9); transform-origin: top center; }
-  .jet { animation-duration: 2.2s; }
-  .butterfly { display: none; }
-  .b1 { display: block; }
+  .bf4 { display: none; }
+  .jet { filter: none; }
 }
